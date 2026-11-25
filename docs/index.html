@@ -1,0 +1,1245 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>职工社团云 · 工会活动管理平台</title>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<style>
+/* ============================================================
+   设计令牌（全部 hex / px）
+   ============================================================ */
+:root{
+  --primary:#2563EB; --primary-hover:#1D4ED8; --primary-disabled:#BFD1F7;
+  --primary-bg:#EFF4FF; --primary-border:#C7D8FB;
+  --success:#059669; --success-bg:#ECFDF5;
+  --warning:#D97706; --warning-bg:#FFFBEB;
+  --danger:#DC2626;  --danger-bg:#FEF2F2;
+  --purple:#7C3AED;  --purple-bg:#F5F3FF;
+  --cyan:#0891B2;    --cyan-bg:#ECFEFF;
+  --text:#1F2937; --text-2:#6B7280; --text-3:#9CA3AF;
+  --line:#E5E7EB; --line-2:#EFF0F3;
+  --bg:#F6F7FB; --card:#FFFFFF; --thead:#F9FAFB;
+  --shadow-card:0 1px 2px #00000008;
+  --shadow-pop:0 6px 20px #00000012;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:var(--bg); color:var(--text);
+  font-family:"PingFang SC","Microsoft YaHei","Helvetica Neue",Arial,sans-serif;
+  font-size:14px; line-height:1.6; -webkit-font-smoothing:antialiased;
+}
+button,input,select,textarea{font-family:inherit;font-size:14px;line-height:1.6;color:inherit}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:#D8DBE2;border-radius:999px}
+::-webkit-scrollbar-track{background:transparent}
+
+/* ============================================================
+   顶部栏
+   ============================================================ */
+.topbar{
+  height:56px; background:var(--card); border-bottom:1px solid var(--line);
+  display:flex; align-items:center; justify-content:space-between;
+  padding:0 24px; position:sticky; top:0; z-index:40;
+}
+.brand{display:flex;align-items:center;gap:10px;min-width:200px}
+.brand-logo{
+  width:30px;height:30px;border-radius:8px;background:var(--primary);
+  display:flex;align-items:center;justify-content:center;color:#FFFFFF;flex:0 0 30px;
+}
+.brand-txt{display:flex;flex-direction:column;line-height:1.25}
+.brand-txt b{font-size:15px;font-weight:600;color:var(--text)}
+.brand-txt span{font-size:11px;color:var(--text-2)}
+.topbar-right{display:flex;align-items:center;gap:16px}
+.crumb{font-size:13px;color:var(--text-2)}
+.crumb b{color:var(--text);font-weight:600}
+.search{position:relative}
+.search input{
+  width:240px;height:34px;border-radius:8px;border:1px solid var(--line);
+  background:var(--bg);padding:0 12px 0 34px;outline:none;transition:border-color .15s,background .15s;
+}
+.search input:hover{border-color:#D3D8E0}
+.search input:focus{border-color:var(--primary);background:var(--card);box-shadow:0 0 0 3px #2563EB1A}
+.search input:disabled{color:var(--text-3);background:var(--line-2);cursor:not-allowed}
+.search .s-ico{position:absolute;left:11px;top:9px;color:var(--text-3);pointer-events:none}
+.icon-btn{
+  width:34px;height:34px;border-radius:8px;border:1px solid transparent;background:transparent;
+  color:var(--text-2);display:flex;align-items:center;justify-content:center;cursor:pointer;
+  position:relative;transition:background .15s,color .15s;
+}
+.icon-btn:hover{background:var(--bg);color:var(--text)}
+.icon-btn:active{background:var(--line-2)}
+.icon-btn:disabled{color:#D6D9DE;cursor:not-allowed;background:transparent}
+.dot-badge{
+  position:absolute;top:5px;right:5px;min-width:16px;height:16px;padding:0 4px;
+  border-radius:999px;background:var(--danger);color:#FFFFFF;font-size:10px;line-height:16px;
+  text-align:center;border:1.5px solid var(--card);font-weight:600;
+}
+.user{display:flex;align-items:center;gap:8px;cursor:pointer;padding:4px 6px;border-radius:8px;transition:background .15s}
+.user:hover{background:var(--bg)}
+.user .avatar{
+  width:30px;height:30px;border-radius:999px;background:var(--primary-bg);color:var(--primary);
+  display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;border:1px solid var(--primary-border);
+}
+.user .uname{font-size:13px;color:var(--text)}
+.user .urole{font-size:11px;color:var(--text-2)}
+
+/* ============================================================
+   布局：侧栏 + 主区
+   ============================================================ */
+.layout{display:flex;align-items:stretch;min-height:calc(100vh - 56px)}
+.sidebar{
+  width:232px;flex:0 0 232px;background:var(--card);border-right:1px solid var(--line);
+  padding:16px 0;position:sticky;top:56px;height:calc(100vh - 56px);overflow-y:auto;
+}
+.nav-group{margin-bottom:18px}
+.nav-group>h4{
+  margin:0 0 6px;padding:0 20px;font-size:11px;font-weight:600;color:var(--text-3);
+  letter-spacing:.6px;
+}
+.nav-item{
+  display:flex;align-items:center;gap:10px;height:38px;padding:0 20px 0 17px;
+  font-size:14px;color:var(--text-2);cursor:pointer;position:relative;
+  border-left:3px solid transparent;transition:background .15s,color .15s;user-select:none;
+}
+.nav-item:hover{background:var(--bg);color:var(--text)}
+.nav-item:active{background:var(--line-2)}
+.nav-item.active{background:var(--primary-bg);color:var(--primary);border-left-color:var(--primary);font-weight:600}
+.nav-item[aria-disabled="true"]{color:#D6D9DE;cursor:not-allowed}
+.nav-item[aria-disabled="true"]:hover{background:transparent;color:#D6D9DE}
+.nav-item .ico{flex:0 0 18px;display:flex}
+.nav-item .lbl{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav-count{
+  min-width:20px;height:18px;padding:0 6px;border-radius:999px;background:var(--danger);
+  color:#FFFFFF;font-size:11px;line-height:18px;font-weight:600;
+}
+.nav-count.mute{background:var(--primary-bg);color:var(--primary)}
+.main{flex:1;min-width:0;display:flex;flex-direction:column}
+.page{width:100%;min-width:960px;padding:24px;flex:1}
+
+/* ============================================================
+   页头 / 卡片 / 栅格
+   ============================================================ */
+.page-head{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:20px;gap:16px}
+.page-head h1{margin:0;font-size:22px;font-weight:600;line-height:1.4}
+.page-head .sub{margin:4px 0 0;font-size:13px;color:var(--text-2)}
+.head-actions{display:flex;gap:10px;flex-shrink:0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-card);display:flex;flex-direction:column}
+.card-h{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:16px 20px;border-bottom:1px solid var(--line);
+}
+.card-h h3{margin:0;font-size:15px;font-weight:600}
+.card-h .hint{font-size:12px;color:var(--text-2)}
+.card-b{padding:20px}
+.card-f{
+  padding:12px 20px;border-top:1px solid var(--line);background:var(--bg);
+  font-size:12px;color:var(--text-2);border-radius:0 0 12px 12px;
+  display:flex;align-items:center;gap:8px;margin-top:auto;
+}
+.grid4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-bottom:16px}
+.grid-2fr1{display:grid;grid-template-columns:2fr 1fr;gap:16px;margin-bottom:16px}
+.grid-3fr2{display:grid;grid-template-columns:3fr 2fr;gap:16px}
+.grid-11{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+
+/* ============================================================
+   按钮（default / hover / disabled）
+   ============================================================ */
+.btn{
+  height:34px;padding:0 14px;border-radius:8px;border:1px solid var(--line);
+  background:var(--card);color:var(--text);cursor:pointer;display:inline-flex;
+  align-items:center;gap:6px;font-size:14px;transition:background .15s,border-color .15s,color .15s,box-shadow .15s;
+  white-space:nowrap;
+}
+.btn:hover{background:var(--bg);border-color:#D3D8E0}
+.btn:active{background:var(--line-2)}
+.btn:disabled{background:var(--line-2);border-color:var(--line);color:#C6CBD4;cursor:not-allowed}
+.btn-primary{background:var(--primary);border-color:var(--primary);color:#FFFFFF;box-shadow:0 1px 2px #2563EB26}
+.btn-primary:hover{background:var(--primary-hover);border-color:var(--primary-hover);color:#FFFFFF}
+.btn-primary:active{background:#1E40AF;border-color:#1E40AF}
+.btn-primary:disabled{background:var(--primary-disabled);border-color:var(--primary-disabled);color:#FFFFFF;cursor:not-allowed;box-shadow:none}
+.btn-danger{background:var(--danger);border-color:var(--danger);color:#FFFFFF}
+.btn-danger:hover{background:#B91C1C;border-color:#B91C1C;color:#FFFFFF}
+.btn-danger:disabled{background:#F3B9B9;border-color:#F3B9B9;color:#FFFFFF;cursor:not-allowed}
+.btn-sm{height:28px;padding:0 10px;font-size:13px}
+.link{
+  background:none;border:none;padding:2px 6px;border-radius:6px;cursor:pointer;
+  color:var(--primary);font-size:13px;transition:background .15s,color .15s;
+}
+.link:hover{background:var(--primary-bg);color:var(--primary-hover)}
+.link:active{background:var(--primary-border)}
+.link:disabled{color:#C6CBD4;cursor:not-allowed;background:transparent}
+.link-danger{color:var(--danger)}
+.link-danger:hover{background:var(--danger-bg);color:#B91C1C}
+.link-danger:active{background:#FBD5D5}
+.link-danger:disabled{color:#C6CBD4;cursor:not-allowed;background:transparent}
+
+/* ============================================================
+   统计卡
+   ============================================================ */
+.stat{
+  background:var(--card);border:1px solid var(--line);border-radius:12px;
+  box-shadow:var(--shadow-card);padding:20px;display:flex;flex-direction:column;gap:6px;
+  transition:box-shadow .18s,transform .18s,border-color .18s;
+}
+.stat:hover{box-shadow:var(--shadow-pop);transform:translateY(-2px);border-color:var(--primary-border)}
+.stat-top{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.stat-label{font-size:13px;color:var(--text-2)}
+.stat-ico{
+  width:32px;height:32px;border-radius:8px;background:var(--primary-bg);color:var(--primary);
+  display:flex;align-items:center;justify-content:center;flex:0 0 32px;
+}
+.stat-val{font-size:26px;font-weight:600;line-height:1.2;letter-spacing:-.3px}
+.stat-val i{font-style:normal;font-size:13px;font-weight:400;color:var(--text-2);margin-left:4px}
+.stat-foot{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.trend{display:inline-flex;align-items:center;gap:2px;font-weight:600}
+.trend.up{color:var(--success)}
+.trend.down{color:var(--danger)}
+.spark{display:block}
+
+/* ============================================================
+   列表 / 进度条 / 胶囊
+   ============================================================ */
+.act-row{
+  display:flex;align-items:center;gap:14px;padding:14px 20px;border-bottom:1px solid var(--line-2);
+}
+.act-row:last-child{border-bottom:none}
+.act-row:hover{background:var(--thead)}
+.act-ico{
+  width:40px;height:40px;border-radius:10px;display:flex;align-items:center;justify-content:center;flex:0 0 40px;
+}
+.act-main{flex:1;min-width:0}
+.act-name{font-size:14px;font-weight:600;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.act-meta{font-size:12px;color:var(--text-2);margin-top:2px;display:flex;gap:10px;flex-wrap:wrap}
+.act-prog{width:190px;flex:0 0 190px}
+.prog-txt{font-size:12px;color:var(--text-2);display:flex;justify-content:space-between;margin-bottom:4px}
+.prog-txt b{color:var(--text);font-weight:600}
+.bar{height:6px;border-radius:999px;background:var(--line);overflow:hidden}
+.bar>i{display:block;height:100%;border-radius:999px;background:var(--primary);transition:width .5s ease}
+.bar>i.warn{background:var(--warning)}
+.bar>i.ok{background:var(--success)}
+.bar>i.gray{background:#C4C9D2}
+.bar>i.soft{background:#93C5FD}
+.chip{
+  display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 10px;border-radius:999px;
+  font-size:12px;font-weight:500;white-space:nowrap;
+}
+.chip-blue{background:var(--primary-bg);color:var(--primary)}
+.chip-purple{background:var(--purple-bg);color:var(--purple)}
+.chip-gray{background:var(--line-2);color:var(--text-2)}
+.chip-green{background:var(--success-bg);color:var(--success)}
+.chip-amber{background:var(--warning-bg);color:var(--warning)}
+.chip-red{background:var(--danger-bg);color:var(--danger)}
+.chip-cyan{background:var(--cyan-bg);color:var(--cyan)}
+.act-side{display:flex;align-items:center;gap:12px;flex:0 0 auto}
+
+/* 待办 */
+.todo{display:flex;align-items:center;gap:12px;padding:12px 20px;border-bottom:1px solid var(--line-2);cursor:pointer;transition:background .15s}
+.todo:last-child{border-bottom:none}
+.todo:hover{background:var(--thead)}
+.todo-ico{width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;flex:0 0 34px}
+.todo-main{flex:1;min-width:0}
+.todo-t{font-size:14px;color:var(--text);font-weight:500}
+.todo-s{font-size:12px;color:var(--text-2);margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.todo-n{min-width:24px;height:22px;padding:0 7px;border-radius:999px;background:var(--primary-bg);color:var(--primary);font-size:12px;font-weight:600;line-height:22px;text-align:center}
+.todo-n.hot{background:var(--danger-bg);color:var(--danger)}
+.todo-n.warm{background:var(--warning-bg);color:var(--warning)}
+
+/* 部门分布 */
+.dist{display:flex;flex-direction:column;gap:14px}
+.dist-row{display:grid;grid-template-columns:88px 1fr 56px;align-items:center;gap:12px}
+.dist-row .nm{font-size:13px;color:var(--text)}
+.dist-row .vl{font-size:13px;font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
+
+/* 快捷入口 */
+.quick{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.q-item{
+  border:1px solid var(--line);border-radius:12px;background:var(--card);padding:14px 10px;
+  display:flex;flex-direction:column;align-items:center;gap:8px;cursor:pointer;
+  transition:border-color .15s,background .15s,box-shadow .15s;
+}
+.q-item:hover{border-color:var(--primary-border);background:var(--primary-bg);box-shadow:var(--shadow-card)}
+.q-item:active{background:var(--primary-border)}
+.q-item[aria-disabled="true"]{color:#C6CBD4;background:var(--line-2);border-color:var(--line);cursor:not-allowed}
+.q-item[aria-disabled="true"]:hover{background:var(--line-2);border-color:var(--line);box-shadow:none}
+.q-ico{width:34px;height:34px;border-radius:9px;background:var(--primary-bg);color:var(--primary);display:flex;align-items:center;justify-content:center}
+.q-item:hover .q-ico{background:#FFFFFF}
+.q-item span{font-size:13px;color:var(--text)}
+.q-item[aria-disabled="true"] span{color:#C6CBD4}
+
+/* ============================================================
+   工具条 + 表格
+   ============================================================ */
+.toolbar{display:flex;align-items:center;gap:12px;padding:14px 20px;border-bottom:1px solid var(--line)}
+.toolbar .grow{flex:1}
+.field{position:relative}
+.field input,.field select{
+  height:34px;border:1px solid var(--line);border-radius:8px;background:var(--card);
+  padding:0 12px;outline:none;transition:border-color .15s,box-shadow .15s;
+}
+.field input{width:260px;padding-left:34px}
+.field select{padding-right:30px;appearance:none;cursor:pointer}
+.field .s-ico{position:absolute;left:11px;top:9px;color:var(--text-3);pointer-events:none}
+.field .c-ico{position:absolute;right:10px;top:10px;color:var(--text-3);pointer-events:none}
+.field input:hover,.field select:hover{border-color:#D3D8E0}
+.field input:focus,.field select:focus{border-color:var(--primary);box-shadow:0 0 0 3px #2563EB1A}
+.field input:disabled,.field select:disabled{background:var(--line-2);color:var(--text-3);cursor:not-allowed}
+table{width:100%;border-collapse:collapse}
+thead th{
+  background:var(--thead);height:44px;padding:0 16px;text-align:left;
+  font-size:13px;font-weight:600;color:var(--text-2);border-bottom:1px solid var(--line);white-space:nowrap;
+}
+tbody td{height:52px;padding:0 16px;border-bottom:1px solid var(--line-2);font-size:14px;vertical-align:middle}
+tbody tr{transition:background .15s}
+tbody tr:hover{background:var(--thead)}
+tbody tr:last-child td{border-bottom:none}
+td.num{text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+th.num{text-align:right}
+td.ops{text-align:right;white-space:nowrap}
+.cell-strong{font-weight:600}
+.cell-sub{font-size:12px;color:var(--text-2)}
+.tab-empty{padding:56px 20px;text-align:center;color:var(--text-2);font-size:13px}
+
+/* ============================================================
+   活动看板卡片
+   ============================================================ */
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.pcard{
+  background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow-card);
+  overflow:hidden;cursor:pointer;transition:box-shadow .18s,transform .18s,border-color .18s;
+}
+.pcard:hover{box-shadow:var(--shadow-pop);transform:translateY(-2px);border-color:var(--primary-border)}
+.cover{height:48px;position:relative;padding:0 12px;display:flex;align-items:center;justify-content:space-between}
+.cover .chip{background:#FFFFFFE6;backdrop-filter:blur(2px)}
+.gv-blue{background:linear-gradient(90deg,#2563EB,#60A5FA)}
+.gv-purple{background:linear-gradient(90deg,#7C3AED,#A78BFA)}
+.gv-cyan{background:linear-gradient(90deg,#0891B2,#67E8F9)}
+.gv-green{background:linear-gradient(90deg,#059669,#34D399)}
+.pbody{padding:16px 18px 18px}
+.pname{font-size:15px;font-weight:600;line-height:1.45;color:var(--text);margin:0 0 6px;
+  display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:44px}
+.pmeta{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.pmeta .ico{color:#B6BBC4;display:flex}
+.pfoot{margin-top:12px;padding-top:12px;border-top:1px solid var(--line-2);font-size:12px;color:var(--text-2);
+  display:flex;gap:6px;align-items:flex-start}
+.pfoot .ico{flex:0 0 14px;margin-top:3px;color:#B6BBC4}
+.pnum{font-size:12px;color:var(--text-2);display:flex;justify-content:space-between;margin-bottom:4px}
+.pnum b{color:var(--text);font-weight:600}
+
+/* ============================================================
+   弹窗 / 抽屉 / Toast
+   ============================================================ */
+.mask{
+  position:fixed;inset:0;background:#1F293766;backdrop-filter:blur(2px);
+  display:none;align-items:flex-start;justify-content:center;z-index:60;padding:80px 24px;
+}
+.mask.show{display:flex;animation:fadeIn .16s ease-out}
+.modal{
+  width:480px;max-width:100%;background:var(--card);border-radius:12px;box-shadow:var(--shadow-pop);
+  animation:popIn .18s ease-out;overflow:hidden;
+}
+.modal.wide{width:560px}
+.modal.narrow{width:400px}
+.m-h{display:flex;align-items:center;justify-content:space-between;padding:18px 20px;border-bottom:1px solid var(--line)}
+.m-h h3{margin:0;font-size:16px;font-weight:600}
+.m-b{padding:20px;max-height:62vh;overflow-y:auto}
+.m-f{display:flex;justify-content:flex-end;gap:10px;padding:16px 20px;border-top:1px solid var(--line);background:var(--card)}
+.m-close{width:30px;height:30px;border-radius:8px;border:none;background:transparent;color:var(--text-2);
+  cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background .15s,color .15s}
+.m-close:hover{background:var(--bg);color:var(--text)}
+.m-close:active{background:var(--line-2)}
+.m-close:disabled{color:#D6D9DE;cursor:not-allowed}
+.form-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.form-grid .full{grid-column:1 / -1}
+.fld label{display:block;font-size:13px;color:var(--text-2);margin-bottom:6px}
+.req{color:var(--danger);margin-left:2px}
+.fld input,.fld select,.fld textarea{
+  width:100%;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--card);
+  padding:0 12px;outline:none;transition:border-color .15s,box-shadow .15s;
+}
+.fld textarea{height:80px;padding:8px 12px;resize:vertical}
+.fld input:hover,.fld select:hover,.fld textarea:hover{border-color:#D3D8E0}
+.fld input:focus,.fld select:focus,.fld textarea:focus{border-color:var(--primary);box-shadow:0 0 0 3px #2563EB1A}
+.fld input:disabled,.fld select:disabled,.fld textarea:disabled{background:var(--line-2);color:var(--text-3);cursor:not-allowed}
+.confirm-txt{font-size:14px;color:var(--text);line-height:1.7;margin:0}
+.confirm-txt b{color:var(--danger)}
+.warn-ico{width:40px;height:40px;border-radius:999px;background:var(--danger-bg);color:var(--danger);
+  display:flex;align-items:center;justify-content:center;margin-bottom:14px}
+.toast-wrap{position:fixed;top:70px;right:24px;z-index:80;display:flex;flex-direction:column;gap:10px}
+.toast{
+  min-width:260px;max-width:360px;background:var(--card);border:1px solid var(--line);
+  border-radius:10px;box-shadow:var(--shadow-pop);padding:12px 14px;display:flex;gap:10px;align-items:flex-start;
+  animation:slideIn .2s ease-out;font-size:14px;
+}
+.toast.out{animation:slideOut .2s ease-in forwards}
+.toast .ti{width:20px;height:20px;flex:0 0 20px;display:flex;align-items:center;justify-content:center;border-radius:999px}
+.toast.ok .ti{background:var(--success-bg);color:var(--success)}
+.toast.info .ti{background:var(--primary-bg);color:var(--primary)}
+.toast.warn .ti{background:var(--warning-bg);color:var(--warning)}
+.toast.err .ti{background:var(--danger-bg);color:var(--danger)}
+.toast .tt{flex:1}
+.toast .tt b{display:block;font-weight:600;font-size:14px}
+.toast .tt span{font-size:12px;color:var(--text-2)}
+.detail-h{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px}
+.detail-sec{margin-bottom:18px}
+.detail-sec h4{margin:0 0 8px;font-size:13px;font-weight:600;color:var(--text-2)}
+.notice-box{
+  background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:14px 16px;
+  font-size:14px;color:var(--text);line-height:1.7;
+}
+.roster{width:100%;border-collapse:collapse}
+.roster th{background:var(--thead);height:36px;font-size:12px;font-weight:600;color:var(--text-2);text-align:left;padding:0 12px;border-bottom:1px solid var(--line)}
+.roster td{height:38px;font-size:13px;padding:0 12px;border-bottom:1px solid var(--line-2)}
+.roster tr:last-child td{border-bottom:none}
+.kv{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 16px;font-size:13px}
+.kv div span{color:var(--text-2)}
+.kv div b{font-weight:600}
+.empty-state{display:none;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:60px 20px;color:var(--text-2);font-size:13px}
+.empty-state.show{display:flex}
+.empty-state .eico{width:48px;height:48px;border-radius:999px;background:var(--bg);color:#C4C9D2;display:flex;align-items:center;justify-content:center}
+.tabs{display:inline-flex;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:3px;gap:2px}
+.tab{height:28px;padding:0 14px;border-radius:6px;border:none;background:transparent;color:var(--text-2);
+  font-size:13px;cursor:pointer;transition:background .15s,color .15s,box-shadow .15s}
+.tab:hover{color:var(--text);background:#FFFFFFB3}
+.tab.active{background:var(--card);color:var(--primary);font-weight:600;box-shadow:var(--shadow-card)}
+.tab:disabled{color:#C6CBD4;cursor:not-allowed;background:transparent}
+.chart{width:100%;height:380px}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes popIn{from{opacity:0;transform:translateY(-8px) scale(.98)}to{opacity:1;transform:none}}
+@keyframes slideIn{from{opacity:0;transform:translateX(16px)}to{opacity:1;transform:none}}
+@keyframes slideOut{to{opacity:0;transform:translateX(16px)}}
+@media (max-width:1280px){
+  .grid4{grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+  .cards{grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+  .act-prog{width:150px;flex:0 0 150px}
+  .search input{width:200px}
+}
+</style>
+</head>
+<body>
+
+<!-- ===================== 顶部栏 ===================== -->
+<header class="topbar">
+  <div class="brand">
+    <div class="brand-logo" id="brandLogo"></div>
+    <div class="brand-txt">
+      <b>职工社团云</b>
+      <span>工会活动管理平台</span>
+    </div>
+  </div>
+  <div class="topbar-right">
+    <div class="crumb" id="crumb">工会工作台 / <b>工作台</b></div>
+    <div class="search">
+      <span class="s-ico" id="searchIco"></span>
+      <input type="text" id="globalSearch" placeholder="搜索活动、社团、职工姓名" aria-label="全局搜索">
+    </div>
+    <button class="icon-btn" id="btnBell" title="通知（3 条未读）"><span id="bellIco"></span><span class="dot-badge">3</span></button>
+    <button class="icon-btn" id="btnHelp" title="使用帮助"><span id="helpIco"></span></button>
+    <div class="user" id="userBox" title="工会办公室 · 干事">
+      <div class="avatar">周雯</div>
+      <div>
+        <div class="uname">周雯</div>
+        <div class="urole">工会办公室 · 干事</div>
+      </div>
+    </div>
+  </div>
+</header>
+
+<div class="layout">
+  <!-- ===================== 侧边导航 ===================== -->
+  <nav class="sidebar" id="sidebar"></nav>
+
+  <!-- ===================== 主内容 ===================== -->
+  <div class="main">
+    <div class="page" id="view-workspace"></div>
+    <div class="page" id="view-clubs" style="display:none"></div>
+    <div class="page" id="view-activities" style="display:none"></div>
+    <div class="page" id="view-stats" style="display:none"></div>
+    <div class="page" id="view-blank" style="display:none"></div>
+  </div>
+</div>
+
+<!-- ===================== 通用弹窗 ===================== -->
+<div class="mask" id="mask">
+  <div class="modal" id="modal"></div>
+</div>
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script>
+/* ============================================================
+   1. Mock 数据（接 Node/Express + SQL Server 时整体替换为接口返回）
+   ============================================================ */
+const mockData = {
+  /* 社团 —— 替换为 fetch('/api/clubs') */
+  clubs: [
+    { id:'S001', name:'羽毛球协会',     leader:'张建国', place:'职工活动中心 3 号馆',   members:86, status:'正常', acts:12 },
+    { id:'S002', name:'书法社',         leader:'李文清', place:'职工之家 1F 多功能厅',  members:42, status:'正常', acts:7  },
+    { id:'S003', name:'摄影社',         leader:'王海涛', place:'会议中心 201',          members:38, status:'正常', acts:5  },
+    { id:'S004', name:'生活美学社',     leader:'陈静',   place:'行政楼 2F 烘焙教室',    members:55, status:'正常', acts:9  },
+    { id:'S005', name:'心理健康协会',   leader:'郭敏',   place:'会议中心 201',          members:46, status:'正常', acts:6  },
+    { id:'S006', name:'篮球俱乐部',     leader:'赵鹏',   place:'体育馆',                members:28, status:'正常', acts:3  }
+  ],
+
+  /* 入社申请 —— 替换为 fetch('/api/applications') */
+  applications: [
+    { id:'A2601', emp:'李伟东', dept:'生产一部',   club:'羽毛球协会',   date:'2026-11-21', status:'待审' },
+    { id:'A2602', emp:'孙晓琳', dept:'技术中心',   club:'摄影社',       date:'2026-11-21', status:'待审' },
+    { id:'A2603', emp:'吴建军', dept:'营销中心',   club:'篮球俱乐部',   date:'2026-11-20', status:'待确认' },
+    { id:'A2604', emp:'郑雅琴', dept:'行政后勤',   club:'生活美学社',   date:'2026-11-20', status:'待审' },
+    { id:'A2605', emp:'黄志明', dept:'生产二部',   club:'书法社',       date:'2026-11-19', status:'已确认' },
+    { id:'A2606', emp:'徐佳怡', dept:'财务部',     club:'心理健康协会', date:'2026-11-19', status:'待审' },
+    { id:'A2607', emp:'马国栋', dept:'技术中心',   club:'羽毛球协会',   date:'2026-11-18', status:'已拒绝' },
+    { id:'A2608', emp:'高文博', dept:'营销中心',   club:'摄影社',       date:'2026-11-18', status:'待确认' },
+    { id:'A2609', emp:'林雪梅', dept:'行政后勤',   club:'生活美学社',   date:'2026-11-17', status:'已确认' },
+    { id:'A2610', emp:'袁志强', dept:'生产一部',   club:'篮球俱乐部',   date:'2026-11-17', status:'待审' }
+  ],
+
+  /* 活动 —— 替换为 fetch('/api/activities') */
+  activities: [
+    {
+      id:'E2611', name:'2026 年职工羽毛球联赛·第二轮', club:'羽毛球协会', cat:'体育类', status:'报名中',
+      place:'职工活动中心 3 号馆', time:'2026-11-26 19:00', enrolled:86, cap:100, grad:'gv-blue',
+      notice:'各位报名同事请注意：本次联赛采用三局两胜制，请自备球拍与运动鞋，场馆 18:30 开放入场。检录时间 18:45，迟到 15 分钟视为弃权。对阵表将于赛前一天在协会公告栏公布。',
+      roster:[
+        { emp:'张建国', dept:'生产一部', time:'2026-11-18 09:12' },
+        { emp:'李伟东', dept:'生产一部', time:'2026-11-18 10:04' },
+        { emp:'周思远', dept:'技术中心', time:'2026-11-19 08:47' },
+        { emp:'陈嘉禾', dept:'营销中心', time:'2026-11-19 13:26' },
+        { emp:'杜若涵', dept:'行政后勤', time:'2026-11-20 15:03' }
+      ]
+    },
+    {
+      id:'E2612', name:'亲子烘焙体验课（第三期）', club:'生活美学社', cat:'生活类', status:'待开始',
+      place:'行政楼 2F 烘焙教室', time:'2026-11-28 14:00', enrolled:32, cap:40, grad:'gv-green',
+      notice:'本期为亲子场，每位报名职工可携带 1 名家属入场。围裙、模具与原料由社团统一准备，成品可带走。因教室容量限制，报名成功后请勿临时换人，如需取消请提前 24 小时告知。',
+      roster:[
+        { emp:'陈静',   dept:'行政后勤', time:'2026-11-15 11:20' },
+        { emp:'郑雅琴', dept:'行政后勤', time:'2026-11-16 09:38' },
+        { emp:'刘思彤', dept:'财务部',   time:'2026-11-17 14:52' },
+        { emp:'范晓东', dept:'技术中心', time:'2026-11-18 16:11' },
+        { emp:'许若彤', dept:'营销中心', time:'2026-11-19 10:05' }
+      ]
+    },
+    {
+      id:'E2613', name:'书法兴趣沙龙·隶书入门', club:'书法社', cat:'文艺类', status:'已结束',
+      place:'职工之家 1F 多功能厅', time:'2026-11-24 15:00', enrolled:28, cap:28, grad:'gv-purple',
+      notice:'本次沙龙由李文清老师主讲《曹全碑》临摹要领，笔墨纸砚由社团提供。活动已结束，签到 26 人，缺勤 2 人，下期楷书入门将于 12 月 8 日开放报名。',
+      roster:[
+        { emp:'李文清', dept:'行政后勤', time:'2026-11-10 08:30' },
+        { emp:'黄志明', dept:'生产二部', time:'2026-11-11 09:14' },
+        { emp:'苏婉如', dept:'技术中心', time:'2026-11-12 13:40' },
+        { emp:'康建国', dept:'营销中心', time:'2026-11-13 10:22' },
+        { emp:'贺云霞', dept:'财务部',   time:'2026-11-14 15:58' }
+      ]
+    },
+    {
+      id:'E2614', name:'职工心理减压工作坊（第 6 期）', club:'心理健康协会', cat:'健康类', status:'待开始',
+      place:'会议中心 201', time:'2026-11-27 14:00', enrolled:18, cap:25, grad:'gv-cyan',
+      notice:'工作坊采用团体辅导形式，包含正念呼吸与情绪卡片环节，全程遵循保密原则。请着宽松服装，提前 10 分钟到场。因场地座位固定，报名后请按时参加，无故缺席将影响后续优先报名资格。',
+      roster:[
+        { emp:'郭敏',   dept:'行政后勤', time:'2026-11-14 09:05' },
+        { emp:'徐佳怡', dept:'财务部',   time:'2026-11-15 16:28' },
+        { emp:'钱雅雯', dept:'技术中心', time:'2026-11-16 11:47' },
+        { emp:'田桂芳', dept:'生产一部', time:'2026-11-17 08:59' },
+        { emp:'白宇轩', dept:'营销中心', time:'2026-11-18 14:31' }
+      ]
+    },
+    {
+      id:'E2615', name:'「光影四季」职工摄影展', club:'摄影社', cat:'文艺类', status:'报名中',
+      place:'职工之家 1F 文化长廊', time:'2026-12-02 09:00', enrolled:23, cap:50, grad:'gv-blue',
+      notice:'现征集以"岗位·四季"为主题的摄影作品，每人限投 3 幅，JPG 格式不低于 3MB，投稿邮箱 photo@union.local，截止 11 月 30 日 18:00。入选作品将由工会统一装裱展出，并赠送参摄纪念。',
+      roster:[
+        { emp:'王海涛', dept:'技术中心', time:'2026-11-12 10:16' },
+        { emp:'孙晓琳', dept:'技术中心', time:'2026-11-13 15:02' },
+        { emp:'高文博', dept:'营销中心', time:'2026-11-14 09:44' },
+        { emp:'邓一鸣', dept:'生产二部', time:'2026-11-16 17:20' },
+        { emp:'冯秋霞', dept:'行政后勤', time:'2026-11-18 11:09' }
+      ]
+    },
+    {
+      id:'E2616', name:'篮球友谊赛·制造中心联队挑战赛', club:'篮球俱乐部', cat:'体育类', status:'待开始',
+      place:'体育馆', time:'2026-12-05 18:30', enrolled:16, cap:24, grad:'gv-green',
+      notice:'本次比赛为 4 节制，每节 12 分钟，制造中心联队挑战篮球俱乐部主力队。请参赛职工于 18:00 前到场热身并携带职工卡检录，球衣由社团统一提供，建议自备护具。',
+      roster:[
+        { emp:'赵鹏',   dept:'生产一部', time:'2026-11-16 12:35' },
+        { emp:'袁志强', dept:'生产一部', time:'2026-11-17 09:18' },
+        { emp:'吴建军', dept:'营销中心', time:'2026-11-18 19:41' },
+        { emp:'石家豪', dept:'技术中心', time:'2026-11-19 16:07' },
+        { emp:'龚志远', dept:'生产二部', time:'2026-11-20 10:53' }
+      ]
+    }
+  ],
+
+  /* 部门参与分布 —— 替换为 fetch('/api/stats/departments') */
+  departments: [
+    { name:'生产一部', value:286 },
+    { name:'技术中心', value:241 },
+    { name:'营销中心', value:198 },
+    { name:'行政后勤', value:152 },
+    { name:'财务部',   value:96  }
+  ],
+
+  /* 待办 —— 替换为 fetch('/api/todos') */
+  todos: [
+    { title:'报名名单待审',   from:'2026 年职工羽毛球联赛·第二轮', time:'10 分钟前', n:12, tone:'red',    icon:'clipboard' },
+    { title:'活动待发布审批', from:'工会办公室 · 活动管理',        time:'32 分钟前', n:3,  tone:'amber',  icon:'send'      },
+    { title:'报名名单待确认', from:'「光影四季」职工摄影展',        time:'1 小时前',  n:2,  tone:'amber',  icon:'users'     },
+    { title:'新成员入社申请', from:'摄影社 · 生活美学社',          time:'2 小时前',  n:5,  tone:'blue',   icon:'userplus'  },
+    { title:'通知待复核',     from:'心理健康协会 · 工作坊第 6 期',  time:'今天 09:20', n:1,  tone:'blue',   icon:'bell'      },
+    { title:'签到记录补录',   from:'书法兴趣沙龙·隶书入门',        time:'昨天 17:05', n:3,  tone:'gray',   icon:'check'     }
+  ]
+};
+
+/* ============================================================
+   2. 内联 SVG 图标库（线性 1.5px 描边）
+   ============================================================ */
+const ICONS = {
+  grid:'<rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/>',
+  calendar:'<rect x="3.25" y="4.75" width="17.5" height="16" rx="2.5"/><path d="M8 2.5v4M16 2.5v4M3.25 9.75h17.5"/>',
+  users:'<path d="M16.5 20v-1.8a3.6 3.6 0 0 0-3.6-3.6H6.6A3.6 3.6 0 0 0 3 18.2V20"/><circle cx="9.75" cy="7.5" r="3.5"/><path d="M21 20v-1.8a3.6 3.6 0 0 0-2.8-3.5M15.5 4.2a3.6 3.6 0 0 1 0 6.6"/>',
+  clipboard:'<rect x="5.5" y="4.25" width="13" height="16.5" rx="2.25"/><path d="M9 4.25V3.5A1.5 1.5 0 0 1 10.5 2h3A1.5 1.5 0 0 1 15 3.5v.75M9 11h6M9 15h4"/>',
+  check:'<path d="M20 6.5 9.5 17 4 11.7"/>',
+  checkCircle:'<circle cx="12" cy="12" r="9"/><path d="M8.2 12.2l2.6 2.6 5-5.2"/>',
+  bell:'<path d="M18 8.5a6 6 0 1 0-12 0c0 6-2.2 7.5-2.2 7.5h16.4S18 14.5 18 8.5Z"/><path d="M13.7 19.6a2 2 0 0 1-3.4 0"/>',
+  chart:'<path d="M3.5 20.5h17"/><rect x="5.5" y="11.5" width="3.6" height="6.5" rx="1"/><rect x="11.2" y="7.5" width="3.6" height="10.5" rx="1"/><rect x="16.9" y="13.5" width="3.6" height="4.5" rx="1"/>',
+  pie:'<path d="M12 3.25A8.75 8.75 0 1 0 20.75 12H12Z"/><path d="M15.2 3.9A8.75 8.75 0 0 1 20.1 8.8h-4.9Z"/>',
+  shield:'<path d="M12 3 4.75 6v6.1c0 4.3 3 7.4 7.25 8.9 4.25-1.5 7.25-4.6 7.25-8.9V6Z"/><path d="M9.4 12.2l1.9 1.9 3.4-3.6"/>',
+  settings:'<circle cx="12" cy="12" r="2.9"/><path d="M19.4 14.6a1.6 1.6 0 0 0 .32 1.77l.06.06a1.95 1.95 0 1 1-2.76 2.76l-.06-.06a1.6 1.6 0 0 0-1.77-.32 1.6 1.6 0 0 0-.97 1.47v.17a1.95 1.95 0 1 1-3.9 0v-.09a1.6 1.6 0 0 0-1.05-1.46 1.6 1.6 0 0 0-1.77.32l-.06.06a1.95 1.95 0 1 1-2.76-2.76l.06-.06a1.6 1.6 0 0 0 .32-1.77 1.6 1.6 0 0 0-1.47-.97H3.3a1.95 1.95 0 1 1 0-3.9h.09a1.6 1.6 0 0 0 1.46-1.05 1.6 1.6 0 0 0-.32-1.77l-.06-.06a1.95 1.95 0 1 1 2.76-2.76l.06.06a1.6 1.6 0 0 0 1.77.32h.08a1.6 1.6 0 0 0 .97-1.47V3.3a1.95 1.95 0 1 1 3.9 0v.09a1.6 1.6 0 0 0 .97 1.47 1.6 1.6 0 0 0 1.77-.32l.06-.06a1.95 1.95 0 1 1 2.76 2.76l-.06.06a1.6 1.6 0 0 0-.32 1.77v.08a1.6 1.6 0 0 0 1.47.97h.17a1.95 1.95 0 1 1 0 3.9h-.09a1.6 1.6 0 0 0-1.46.97Z"/>',
+  search:'<circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.4-4.4"/>',
+  help:'<circle cx="12" cy="12" r="9"/><path d="M9.4 9.2a2.7 2.7 0 0 1 5.26.85c0 1.8-2.26 2.35-2.26 3.7"/><path d="M12 17.4h.01"/>',
+  plus:'<path d="M12 4.75v14.5M4.75 12h14.5"/>',
+  download:'<path d="M12 3.75v11M7.5 10.75 12 15.25l4.5-4.5"/><path d="M4 18.25v1A1.5 1.5 0 0 0 5.5 20.75h13a1.5 1.5 0 0 0 1.5-1.5v-1"/>',
+  edit:'<path d="M12.5 4.75H19a1.5 1.5 0 0 1 1.5 1.5V17a1.5 1.5 0 0 1-1.5 1.5H6a1.5 1.5 0 0 1-1.5-1.5V6.25a1.5 1.5 0 0 1 1.5-1.5h4.25"/><path d="M9 3.75h4.5v4.5H9z" transform="rotate(45 11.25 6)"/>',
+  trash:'<path d="M4.5 6.5h15M9.5 6.5V4.75A1.25 1.25 0 0 1 10.75 3.5h2.5a1.25 1.25 0 0 1 1.25 1.25V6.5"/><path d="M6.5 6.5l.7 13.1a1.5 1.5 0 0 0 1.5 1.4h6.6a1.5 1.5 0 0 0 1.5-1.4l.7-13.1"/><path d="M10.5 10.5v6M13.5 10.5v6"/>',
+  close:'<path d="M6 6l12 12M18 6 6 18"/>',
+  clock:'<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3.2 2"/>',
+  pin:'<path d="M12 21s6.5-6.1 6.5-10.5a6.5 6.5 0 1 0-13 0C5.5 14.9 12 21 12 21Z"/><circle cx="12" cy="10.5" r="2.4"/>',
+  send:'<path d="M20.5 3.5 3.5 10.2l6.1 2.4 2.4 6.1Z"/><path d="M20.5 3.5 9.6 12.6"/>',
+  userplus:'<path d="M15.5 20v-1.8a3.6 3.6 0 0 0-3.6-3.6H6.1A3.6 3.6 0 0 0 2.5 18.2V20"/><circle cx="9" cy="7.5" r="3.5"/><path d="M18.5 8.5v6M21.5 11.5h-6"/>',
+  filter:'<path d="M4 5.5h16l-6.2 7.4v5.6l-3.6 2v-7.6Z"/>',
+  refresh:'<path d="M20 11.5a8 8 0 1 0-2.3 6"/><path d="M20 5.5v6h-6"/>',
+  trophy:'<path d="M8 4.5h8v4a4 4 0 0 1-8 0Z"/><path d="M8 6H5.5v1.5A3.5 3.5 0 0 0 9 11M16 6h2.5v1.5A3.5 3.5 0 0 1 15 11"/><path d="M12 12.5v3.5M9 20h6M10.5 16h3l.7 4h-4.4Z"/>',
+  doc:'<path d="M13.5 3.5H7A1.5 1.5 0 0 0 5.5 5v14A1.5 1.5 0 0 0 7 20.5h10a1.5 1.5 0 0 0 1.5-1.5V8.5Z"/><path d="M13.5 3.5v5h5M9 13h6M9 16.5h4"/>',
+  inbox:'<path d="M3.5 13.5 6 5.5h12l2.5 8v5a1.5 1.5 0 0 1-1.5 1.5H5a1.5 1.5 0 0 1-1.5-1.5Z"/><path d="M3.5 13.5H9l1 2.5h4l1-2.5h5.5"/>'
+};
+function icon(name, size){
+  size = size || 18;
+  return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+       + 'stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+       + (ICONS[name] || '') + '</svg>';
+}
+
+/* ============================================================
+   3. 导航配置
+   ============================================================ */
+const NAV = [
+  { group:'总览', items:[ { key:'workspace', label:'工作台', icon:'grid' } ] },
+  { group:'业务管理', items:[
+      { key:'activities', label:'活动管理', icon:'calendar', badge:3 },
+      { key:'clubs',      label:'社团管理', icon:'users' },
+      { key:'enroll',     label:'报名与签到', icon:'clipboard', badge:1 }
+  ]},
+  { group:'运营', items:[
+      { key:'notice', label:'通知公告', icon:'bell' },
+      { key:'stats',  label:'数据报表', icon:'chart' }
+  ]},
+  { group:'系统', items:[
+      { key:'perm',   label:'成员与权限', icon:'shield' },
+      { key:'setting',label:'系统设置', icon:'settings' }
+  ]}
+];
+const CRUMB = {
+  workspace:'工作台', activities:'活动管理', clubs:'社团管理', enroll:'报名与签到',
+  notice:'通知公告', stats:'数据报表', perm:'成员与权限', setting:'系统设置'
+};
+const BLANK_DESC = {
+  enroll:'支持按活动导出报名名单、现场扫码签到与签到率统计。',
+  notice:'承载活动发布通知、审批结果通知的编辑与群发。',
+  perm:'维护工会干事、社团负责人两级角色与操作权限。',
+  setting:'配置社团人数上限规则、审批流与通知模板。'
+};
+
+/* ============================================================
+   4. 工具函数
+   ============================================================ */
+function esc(s){
+  return String(s == null ? '' : s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')
+    .replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+}
+function pct(a,b){ return b ? Math.round(a / b * 100) : 0; }
+function statusChip(st){
+  const map = { '报名中':'chip-blue','待开始':'chip-purple','已结束':'chip-gray','进行中':'chip-green',
+                 '正常':'chip-green','解散':'chip-red','待审':'chip-amber','待确认':'chip-amber','已确认':'chip-green','已拒绝':'chip-red' };
+  return '<span class="chip '+(map[st]||'chip-gray')+'">'+esc(st)+'</span>';
+}
+function toast(type, title, desc){
+  const icoMap = { ok:'checkCircle', info:'bell', warn:'filter', err:'close' };
+  const el = document.createElement('div');
+  el.className = 'toast ' + type;
+  el.innerHTML = '<span class="ti">'+icon(icoMap[type]||'checkCircle',14)+'</span>'
+    + '<span class="tt"><b>'+esc(title)+'</b>'+(desc?'<span>'+esc(desc)+'</span>':'')+'</span>';
+  document.getElementById('toastWrap').appendChild(el);
+  setTimeout(function(){ el.classList.add('out'); setTimeout(function(){ el.remove(); }, 200); }, 2000);
+}
+/* 弹窗：type = 'form' | 'confirm' | 'detail' */
+function openModal(html, widthClass){
+  const m = document.getElementById('modal');
+  m.className = 'modal' + (widthClass ? ' ' + widthClass : '');
+  m.innerHTML = html;
+  document.getElementById('mask').classList.add('show');
+}
+function closeModal(){ document.getElementById('mask').classList.remove('show'); }
+
+/* ============================================================
+   5. 侧栏渲染 + 视图切换
+   ============================================================ */
+function renderNav(active){
+  let h = '';
+  NAV.forEach(function(g){
+    h += '<div class="nav-group"><h4>'+esc(g.group)+'</h4>';
+    g.items.forEach(function(it){
+      const badge = it.badge ? '<span class="nav-count'+(it.badge>2?'':' mute')+'">'+it.badge+'</span>' : '';
+      h += '<div class="nav-item'+(it.key===active?' active':'')+'" data-view="'+it.key+'" role="button" tabindex="0">'
+         + '<span class="ico">'+icon(it.icon,18)+'</span><span class="lbl">'+esc(it.label)+'</span>'+badge+'</div>';
+    });
+    h += '</div>';
+  });
+  document.getElementById('sidebar').innerHTML = h;
+}
+function switchView(key){
+  renderNav(key);
+  document.getElementById('crumb').innerHTML = '工会工作台 / <b>'+esc(CRUMB[key])+'</b>';
+  ['workspace','clubs','activities','stats','blank'].forEach(function(v){
+    document.getElementById('view-'+v).style.display = 'none';
+  });
+  if (key === 'workspace')   { document.getElementById('view-workspace').style.display='block'; renderWorkspace(); }
+  else if (key === 'clubs')  { document.getElementById('view-clubs').style.display='block'; renderClubs(); }
+  else if (key === 'activities'){ document.getElementById('view-activities').style.display='block'; renderActivities(); }
+  else if (key === 'stats')  { document.getElementById('view-stats').style.display='block'; renderStats(); }
+  else { document.getElementById('view-blank').style.display='block'; renderBlank(key); }
+}
+
+/* ============================================================
+   6. 页面 1 · 工作台
+   ============================================================ */
+function sparkline(vals, color){
+  const w = 60, h = 24, max = Math.max.apply(null, vals), min = Math.min.apply(null, vals);
+  const pts = vals.map(function(v,i){
+    const x = (i / (vals.length - 1)) * w;
+    const y = h - ((v - min) / (max - min || 1)) * (h - 4) - 2;
+    return x.toFixed(1) + ',' + y.toFixed(1);
+  }).join(' ');
+  return '<svg class="spark" width="'+w+'" height="'+h+'" viewBox="0 0 '+w+' '+h+'" aria-hidden="true">'
+       + '<polyline points="'+pts+'" fill="none" stroke="'+color+'" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/>'
+       + '<circle cx="'+w+'" cy="'+pts.split(' ').pop().split(',')[1]+'" r="2" fill="'+color+'"/></svg>';
+}
+function renderWorkspace(){
+  const running = mockData.activities.slice(0,4);
+  const deptMax = Math.max.apply(null, mockData.departments.map(function(d){ return d.value; }));
+  let h = ''
+  + '<div class="page-head"><div>'
+  +   '<h1>工作台</h1><p class="sub">2026 年 11 月 25 日 · 星期三 · 工会办公室</p>'
+  + '</div><div class="head-actions">'
+  +   '<button class="btn" id="wsExport">'+icon('download',16)+'导出月报</button>'
+  +   '<button class="btn btn-primary" id="wsPublish">'+icon('plus',16)+'发布活动</button>'
+  + '</div></div>';
+
+  /* 四张统计卡 */
+  h += '<div class="grid4">'
+   + '<div class="stat"><div class="stat-top"><span class="stat-label">本月活动</span><span class="stat-ico">'+icon('calendar',18)+'</span></div>'
+   +   '<div class="stat-val">18<i>场</i></div>'
+   +   '<div class="stat-foot"><span class="trend up">'+icon('refresh',12)+'+5</span><span>较上月</span></div></div>'
+   + '<div class="stat"><div class="stat-top"><span class="stat-label">报名人次</span><span class="stat-ico">'+icon('users',18)+'</span></div>'
+   +   '<div class="stat-val">1,246<i>人次</i></div>'
+   +   '<div class="stat-foot"><span>覆盖 12 个部门</span></div></div>'
+   + '<div class="stat"><div class="stat-top"><span class="stat-label">平均签到率</span><span class="stat-ico">'+icon('check',18)+'</span></div>'
+   +   '<div class="stat-val">87.4<i>%</i></div>'
+   +   '<div class="stat-foot" style="justify-content:space-between"><span><span class="trend up">+3.2%</span> 较上月</span>'
+   +     sparkline([79,81,80,84,85,87.4],'#059669')+'</div></div>'
+   + '<div class="stat"><div class="stat-top"><span class="stat-label">本月新增成员</span><span class="stat-ico">'+icon('userplus',18)+'</span></div>'
+   +   '<div class="stat-val">32<i>人</i></div>'
+   +   '<div class="stat-foot"><span class="trend up">+8</span><span>经审批入社</span></div></div>'
+   + '</div>';
+
+  /* 进行中活动 + 待我处理 */
+  h += '<div class="grid-2fr1"><div class="card">'
+   + '<div class="card-h"><h3>进行中的活动</h3><span class="hint">共 4 场 · 按开始时间排序</span></div>';
+  running.forEach(function(a){
+    const rest = a.cap - a.enrolled;
+    const p = pct(a.enrolled, a.cap);
+    const barCls = a.status === '已结束' ? 'gray' : (p >= 90 ? 'warn' : '');
+    const tone = a.status === '报名中' ? 'blue' : (a.status === '待开始' ? 'purple' : 'gray');
+    const toneBg = tone === 'blue' ? 'var(--primary-bg)' : (tone === 'purple' ? 'var(--purple-bg)' : 'var(--line-2)');
+    const toneFg = tone === 'blue' ? 'var(--primary)' : (tone === 'purple' ? 'var(--purple)' : 'var(--text-2)');
+    const catIco = { '体育类':'trophy', '文艺类':'doc', '生活类':'inbox', '健康类':'checkCircle' };
+    h += '<div class="act-row">'
+      + '<span class="act-ico" style="background:'+toneBg+';color:'+toneFg+'">'+icon(catIco[a.cat]||'trophy',20)+'</span>'
+      + '<div class="act-main"><div class="act-name">'+esc(a.name)+'</div>'
+      +   '<div class="act-meta"><span>'+esc(a.club)+'</span><span>'+icon('pin',12)+' '+esc(a.place)+'</span><span>'+icon('clock',12)+' '+esc(a.time.slice(5,16))+'</span></div></div>'
+      + '<div class="act-prog"><div class="prog-txt"><span><b>'+a.enrolled+'</b> / '+a.cap+' 人</span><span>余 '+rest+'</span></div>'
+      +   '<div class="bar"><i class="'+barCls+'" style="width:'+p+'%"></i></div></div>'
+      + '<div class="act-side">'+statusChip(a.status)
+      +   '<button class="link" data-detail="'+esc(a.id)+'">'+(a.status==='已结束'?'回顾':'名单')+'</button></div>'
+      + '</div>';
+  });
+  h += '<div class="card-f">'+icon('clock',14)+'<span>本周还有 4 场活动待开始，最近一场为 11-27 14:00 职工心理减压工作坊（第 6 期）</span></div></div>';
+
+  h += '<div class="card"><div class="card-h"><h3>待我处理</h3><span class="hint">27 项</span></div>';
+  const toneMap = { red:['var(--danger-bg)','var(--danger)'], amber:['var(--warning-bg)','var(--warning)'],
+                    blue:['var(--primary-bg)','var(--primary)'], gray:['var(--line-2)','var(--text-2)'] };
+  mockData.todos.forEach(function(t){
+    const c = toneMap[t.tone];
+    const nCls = t.tone === 'red' ? 'hot' : (t.tone === 'amber' ? 'warm' : '');
+    h += '<div class="todo" data-todo="'+esc(t.title)+'">'
+      + '<span class="todo-ico" style="background:'+c[0]+';color:'+c[1]+'">'+icon(t.icon,18)+'</span>'
+      + '<div class="todo-main"><div class="todo-t">'+esc(t.title)+'</div>'
+      +   '<div class="todo-s">'+esc(t.from)+' · '+esc(t.time)+'</div></div>'
+      + '<span class="todo-n '+nCls+'">'+t.n+'</span></div>';
+  });
+  h += '</div></div>';
+
+  /* 部门分布 + 快捷入口 */
+  h += '<div class="grid-3fr2">'
+   + '<div class="card"><div class="card-h"><h3>部门参与分布</h3><span class="hint">2026-11 累计参与人次</span></div>'
+   + '<div class="card-b"><div class="dist">';
+  mockData.departments.forEach(function(d, i){
+    const w = (d.value / deptMax * 100).toFixed(1);
+    const cls = i === 0 ? '' : 'soft';
+    h += '<div class="dist-row"><span class="nm">'+esc(d.name)+'</span>'
+      + '<span class="bar"><i class="'+cls+'" style="width:'+w+'%"></i></span>'
+      + '<span class="vl">'+d.value+'</span></div>';
+  });
+  h += '</div></div><div class="card-f">'+icon('chart',14)
+     + '<span>参与率最高：生产一部 63.4% · 全公司平均 41.8%</span></div></div>';
+
+  const quicks = [
+    { l:'发布活动', i:'plus', v:'activities', f:'publish' },
+    { l:'审核报名', i:'clipboard', v:'enroll' },
+    { l:'签到管理', i:'check', v:'enroll' },
+    { l:'发通知', i:'send', v:'notice' },
+    { l:'活动日历', i:'calendar', v:'activities' },
+    { l:'数据报表', i:'chart', v:'stats' }
+  ];
+  h += '<div class="card"><div class="card-h"><h3>快捷入口</h3><span class="hint">常用操作</span></div>'
+     + '<div class="card-b"><div class="quick">';
+  quicks.forEach(function(q){
+    h += '<div class="q-item" data-jump="'+q.v+'" data-fn="'+(q.f||'')+'"><span class="q-ico">'+icon(q.i,18)+'</span><span>'+esc(q.l)+'</span></div>';
+  });
+  h += '</div></div></div></div>';
+
+  const page = document.getElementById('view-workspace');
+  page.innerHTML = h;
+  page.querySelector('#wsExport').addEventListener('click', function(){ toast('ok','月报已生成','《2026 年 11 月工会活动统计月报.xlsx》开始下载'); });
+  page.querySelector('#wsPublish').addEventListener('click', openPublishForm);
+  page.querySelectorAll('[data-detail]').forEach(function(b){
+    b.addEventListener('click', function(e){ e.stopPropagation(); openActivityDetail(b.getAttribute('data-detail')); });
+  });
+  page.querySelectorAll('.act-row').forEach(function(r){
+    r.addEventListener('click', function(){
+      const id = r.querySelector('[data-detail]').getAttribute('data-detail');
+      openActivityDetail(id);
+    });
+  });
+  page.querySelectorAll('[data-todo]').forEach(function(t){
+    t.addEventListener('click', function(){
+      const name = t.getAttribute('data-todo');
+      if (name === '新成员入社申请') { switchView('clubs'); toast('info','已进入社团管理','入社申请审批在「报名与签到」中处理'); }
+      else if (name === '活动待发布审批') { switchView('activities'); }
+      else { toast('info','已打开「'+name+'」','该待办共 '+t.querySelector('.todo-n').textContent+' 条记录'); }
+    });
+  });
+  page.querySelectorAll('[data-jump]').forEach(function(q){
+    q.addEventListener('click', function(){
+      switchView(q.getAttribute('data-jump'));
+      if (q.getAttribute('data-fn') === 'publish') setTimeout(openPublishForm, 60);
+    });
+  });
+}
+
+/* ============================================================
+   7. 页面 2 · 社团管理
+   ============================================================ */
+let clubFilter = { kw:'', status:'全部' };
+function renderClubs(){
+  const page = document.getElementById('view-clubs');
+  let h = ''
+  + '<div class="page-head"><div><h1>社团管理</h1>'
+  +   '<p class="sub">共 '+mockData.clubs.length+' 个社团 · 覆盖 '+mockData.clubs.reduce(function(s,c){return s+c.members;},0)+' 名职工</p></div>'
+  +   '<div class="head-actions"><button class="btn btn-primary" id="clubAdd">'+icon('plus',16)+'新增社团</button></div></div>'
+  + '<div class="card">'
+  +   '<div class="toolbar">'
+  +     '<span class="field"><span class="s-ico">'+icon('search',16)+'</span>'
+  +       '<input type="text" id="clubKw" placeholder="搜索社团名称或负责人" value="'+esc(clubFilter.kw)+'"></span>'
+  +     '<span class="field"><select id="clubStatus">'
+  +       ['全部','正常','解散'].map(function(o){ return '<option'+(clubFilter.status===o?' selected':'')+'>'+o+'</option>'; }).join('')
+  +     '</select><span class="c-ico">'+icon('filter',16)+'</span></span>'
+  +     '<span class="grow"></span>'
+  +     '<button class="btn" id="clubExport">'+icon('download',16)+'导出</button>'
+  +   '</div>'
+  +   '<div id="clubTable"></div>'
+  +   '<div class="card-f" id="clubFoot"></div>'
+  + '</div>';
+  page.innerHTML = h;
+
+  page.querySelector('#clubAdd').addEventListener('click', function(){ openClubForm(null); });
+  page.querySelector('#clubExport').addEventListener('click', function(){ toast('ok','导出成功','共导出 '+currentClubs().length+' 条社团记录'); });
+  const kw = page.querySelector('#clubKw');
+  kw.addEventListener('input', function(){ clubFilter.kw = kw.value.trim(); paintClubTable(); });
+  const st = page.querySelector('#clubStatus');
+  st.addEventListener('change', function(){ clubFilter.status = st.value; paintClubTable(); });
+  paintClubTable();
+}
+function currentClubs(){
+  return mockData.clubs.filter(function(c){
+    const okKw = !clubFilter.kw || c.name.indexOf(clubFilter.kw) > -1 || c.leader.indexOf(clubFilter.kw) > -1;
+    const okSt = clubFilter.status === '全部' || c.status === clubFilter.status;
+    return okKw && okSt;
+  });
+}
+function paintClubTable(){
+  const rows = currentClubs();
+  const box = document.getElementById('clubTable');
+  const foot = document.getElementById('clubFoot');
+  if (!rows.length) {
+    box.innerHTML = '<div class="tab-empty">未找到匹配的社团，可调整搜索关键词或状态筛选</div>';
+    if (foot) foot.innerHTML = icon('users',14)+'<span>当前筛选条件下无社团记录</span>';
+    return;
+  }
+  let h = '<table><thead><tr>'
+    + '<th style="width:96px">社团编号</th><th>社团名称</th><th style="width:96px">负责人</th>'
+    + '<th>活动地点</th><th class="num" style="width:96px">成员数</th><th style="width:88px">状态</th>'
+    + '<th style="width:120px"></th></tr></thead><tbody>';
+  rows.forEach(function(c){
+    h += '<tr><td>'+esc(c.id)+'</td><td class="cell-strong">'+esc(c.name)+'</td>'
+      + '<td>'+esc(c.leader)+'</td><td class="cell-sub">'+esc(c.place)+'</td>'
+      + '<td class="num">'+c.members+'</td><td>'+statusChip(c.status)+'</td>'
+      + '<td class="ops"><button class="link" data-edit="'+esc(c.id)+'">编辑</button>'
+      +   '<button class="link link-danger" data-del="'+esc(c.id)+'">删除</button></td></tr>';
+  });
+  h += '</tbody></table>';
+  box.innerHTML = h;
+  if (foot) foot.innerHTML = icon('users',14)+'<span>共 '+rows.length+' 个社团 · 成员合计 '
+    + rows.reduce(function(s,c){ return s+c.members; },0) + ' 人 · 数据同步自 SQL Server · ClubDB</span>';
+  box.querySelectorAll('[data-edit]').forEach(function(b){
+    b.addEventListener('click', function(){ openClubForm(b.getAttribute('data-edit')); });
+  });
+  box.querySelectorAll('[data-del]').forEach(function(b){
+    b.addEventListener('click', function(){ confirmDeleteClub(b.getAttribute('data-del')); });
+  });
+}
+function confirmDeleteClub(id){
+  const c = mockData.clubs.find(function(x){ return x.id === id; });
+  if (!c) return;
+  openModal(
+    '<div class="m-h"><h3>确认删除</h3><button class="m-close" data-close>'+icon('close',16)+'</button></div>'
+    + '<div class="m-b"><div class="warn-ico">'+icon('trash',20)+'</div>'
+    +   '<p class="confirm-txt">删除后该社团下的 <b>'+c.acts+' 场活动记录</b>将无法恢复，确定继续？<br>'
+    +   '<span style="color:#6B7280;font-size:13px">社团：'+esc(c.name)+'（'+esc(c.id)+'） · 成员 '+c.members+' 人</span></p></div>'
+    + '<div class="m-f"><button class="btn" data-close>取消</button>'
+    +   '<button class="btn btn-danger" id="doDel">'+icon('trash',16)+'确认删除</button></div>', 'narrow');
+  document.getElementById('doDel').addEventListener('click', function(){
+    /* 替换为 DELETE /api/clubs/:id 后刷新列表 */
+    mockData.clubs = mockData.clubs.filter(function(x){ return x.id !== id; });
+    closeModal(); renderClubs();
+    toast('ok','删除成功','已删除社团「'+c.name+'」');
+  });
+}
+function openClubForm(id){
+  const c = id ? mockData.clubs.find(function(x){ return x.id === id; }) : null;
+  const isNew = !c;
+  openModal(
+    '<div class="m-h"><h3>'+(isNew?'新增社团':'编辑社团')+'</h3><button class="m-close" data-close>'+icon('close',16)+'</button></div>'
+    + '<div class="m-b"><div class="form-grid">'
+    +   '<div class="fld"><label>社团名称<span class="req">*</span></label><input id="fName" value="'+esc(c?c.name:'')+'" placeholder="如：羽毛球协会"></div>'
+    +   '<div class="fld"><label>社团编号<span class="req">*</span></label><input id="fId" value="'+esc(c?c.id:'S0'+(mockData.clubs.length+1))+'" '+(isNew?'':'disabled')+'></div>'
+    +   '<div class="fld"><label>负责人<span class="req">*</span></label><input id="fLeader" value="'+esc(c?c.leader:'')+'" placeholder="职工姓名或工号"></div>'
+    +   '<div class="fld"><label>成员数</label><input id="fMembers" type="number" min="0" value="'+(c?c.members:0)+'"></div>'
+    +   '<div class="fld full"><label>活动地点<span class="req">*</span></label><input id="fPlace" value="'+esc(c?c.place:'')+'" placeholder="如：职工活动中心 3 号馆"></div>'
+    +   '<div class="fld"><label>人数上限</label><input id="fCap" type="number" min="1" value="'+(c?c.cap||100:100)+'"></div>'
+    +   '<div class="fld"><label>状态</label><select id="fStatus"><option'+(c&&c.status==='正常'?' selected':'')+'>正常</option><option'+(c&&c.status==='解散'?' selected':'')+'>解散</option></select></div>'
+    + '</div></div>'
+    + '<div class="m-f"><button class="btn" data-close>取消</button><button class="btn btn-primary" id="doSave">'+icon('check',16)+'确认</button></div>');
+  document.getElementById('doSave').addEventListener('click', function(){
+    const name = document.getElementById('fName').value.trim();
+    const leader = document.getElementById('fLeader').value.trim();
+    const place = document.getElementById('fPlace').value.trim();
+    if (!name || !leader || !place) { toast('err','请完善必填项','社团名称、负责人、活动地点不能为空'); return; }
+    const payload = {
+      id: document.getElementById('fId').value.trim(), name:name, leader:leader, place:place,
+      members: parseInt(document.getElementById('fMembers').value,10) || 0,
+      cap: parseInt(document.getElementById('fCap').value,10) || 100,
+      status: document.getElementById('fStatus').value,
+      acts: c ? c.acts : 0
+    };
+    /* 替换为 POST /api/clubs（新增）或 PUT /api/clubs/:id（编辑） */
+    if (isNew) mockData.clubs.push(payload);
+    else { const i = mockData.clubs.findIndex(function(x){ return x.id === c.id; }); mockData.clubs[i] = payload; }
+    closeModal(); renderClubs();
+    toast('ok', isNew?'社团已创建':'社团已更新', '「'+name+'」信息已保存');
+  });
+}
+
+/* ============================================================
+   8. 页面 3 · 活动看板
+   ============================================================ */
+function renderActivities(){
+  const page = document.getElementById('view-activities');
+  let h = ''
+  + '<div class="page-head"><div><h1>活动看板</h1>'
+  +   '<p class="sub">2026 年 11 月—12 月 · 共 '+mockData.activities.length+' 场活动 · 报名 '+mockData.activities.reduce(function(s,a){return s+a.enrolled;},0)+' 人</p></div>'
+  +   '<div class="head-actions"><div class="tabs" id="actTabs">'
+  +     '<button class="tab active" data-f="全部">全部</button><button class="tab" data-f="报名中">报名中</button>'
+  +     '<button class="tab" data-f="待开始">待开始</button><button class="tab" data-f="已结束">已结束</button></div>'
+  +     '<button class="btn btn-primary" id="actNew">'+icon('plus',16)+'发布活动</button></div></div>'
+  + '<div id="actCards"></div>';
+  page.innerHTML = h;
+  page.querySelector('#actNew').addEventListener('click', openPublishForm);
+  page.querySelectorAll('#actTabs .tab').forEach(function(t){
+    t.addEventListener('click', function(){
+      page.querySelectorAll('#actTabs .tab').forEach(function(x){ x.classList.remove('active'); });
+      t.classList.add('active');
+      paintActivityCards(t.getAttribute('data-f'));
+    });
+  });
+  paintActivityCards('全部');
+}
+function paintActivityCards(filter){
+  const list = mockData.activities.filter(function(a){ return filter === '全部' || a.status === filter; });
+  const box = document.getElementById('actCards');
+  if (!list.length) {
+    box.innerHTML = '<div class="card"><div class="empty-state show"><span class="eico">'+icon('inbox',24)+'</span>本月暂无活动记录</div></div>';
+    return;
+  }
+  let h = '<div class="cards">';
+  list.forEach(function(a){
+    const p = pct(a.enrolled, a.cap);
+    const catCls = a.cat === '体育类' ? 'chip-blue' : (a.cat === '文艺类' ? 'chip-purple' : (a.cat === '健康类' ? 'chip-cyan' : 'chip-green'));
+    h += '<div class="pcard" data-card="'+esc(a.id)+'">'
+      + '<div class="cover '+a.grad+'"><span class="chip '+catCls+'" style="color:var(--text)">'+esc(a.cat)+'</span>'
+      +   statusChip(a.status)+'</div>'
+      + '<div class="pbody"><p class="pname">'+esc(a.name)+'</p>'
+      +   '<div class="pmeta"><span class="ico">'+icon('users',14)+'</span>'+esc(a.club)+' · '+esc(a.place)+'</div>'
+      +   '<div class="pmeta"><span class="ico">'+icon('clock',14)+'</span>'+esc(a.time)+'</div>'
+      +   '<div style="margin-top:12px"><div class="pnum"><span>报名 <b>'+a.enrolled+'</b> / '+a.cap+'</span><span>'+p+'%</span></div>'
+      +     '<div class="bar"><i class="'+(a.status==='已结束'?'gray':(p>=100?'warn':''))+'" style="width:'+Math.min(p,100)+'%"></i></div></div>'
+      +   '<div class="pfoot"><span class="ico">'+icon('bell',14)+'</span><span>'+esc(a.notice.slice(0,24))+'…</span></div>'
+      + '</div></div>';
+  });
+  h += '</div>';
+  box.innerHTML = h;
+  box.querySelectorAll('[data-card]').forEach(function(c){
+    c.addEventListener('click', function(){ openActivityDetail(c.getAttribute('data-card')); });
+  });
+}
+function openActivityDetail(id){
+  const a = mockData.activities.find(function(x){ return x.id === id; });
+  if (!a) return;
+  const rows = a.roster.slice(0,5).map(function(r){
+    return '<tr><td>'+esc(r.emp)+'</td><td>'+esc(r.dept)+'</td><td style="color:#6B7280">'+esc(r.time)+'</td></tr>';
+  }).join('');
+  openModal(
+    '<div class="m-h"><h3>'+esc(a.name)+'</h3><button class="m-close" data-close>'+icon('close',16)+'</button></div>'
+    + '<div class="m-b">'
+    +   '<div class="detail-h">'+statusChip(a.status)+'<span class="chip chip-gray">'+esc(a.id)+'</span><span class="chip chip-blue">'+esc(a.cat)+'</span></div>'
+    +   '<div class="kv" style="margin-bottom:18px">'
+    +     '<div><span>主办社团：</span><b>'+esc(a.club)+'</b></div>'
+    +     '<div><span>活动地点：</span><b>'+esc(a.place)+'</b></div>'
+    +     '<div><span>开始时间：</span><b>'+esc(a.time)+'</b></div>'
+    +     '<div><span>报名情况：</span><b>'+a.enrolled+' / '+a.cap+' 人（余 '+(a.cap-a.enrolled)+'）</b></div>'
+    +   '</div>'
+    +   '<div class="detail-sec"><h4>活动通知正文</h4><div class="notice-box">'+esc(a.notice)+'</div></div>'
+    +   '<div class="detail-sec"><h4>报名名单（前 5 条 · 共 '+a.enrolled+' 人）</h4>'
+    +     '<table class="roster"><thead><tr><th style="width:96px">职工姓名</th><th style="width:110px">部门</th><th>报名时间</th></tr></thead>'
+    +     '<tbody>'+(rows || '<tr><td colspan="3" style="color:#6B7280">暂无报名记录</td></tr>')+'</tbody></table></div>'
+    + '</div>'
+    + '<div class="m-f"><button class="btn" data-close>关闭</button>'
+    +   '<button class="btn btn-primary" id="doRoster">'+icon('download',16)+'导出名单</button></div>', 'wide');
+  document.getElementById('doRoster').addEventListener('click', function(){
+    /* 替换为 GET /api/activities/:id/roster?format=xlsx */
+    toast('ok','名单导出中','《'+a.name+'-报名名单.xlsx》共 '+a.enrolled+' 条记录');
+  });
+}
+function openPublishForm(){
+  const opts = mockData.clubs.map(function(c){ return '<option>'+esc(c.name)+'</option>'; }).join('');
+  openModal(
+    '<div class="m-h"><h3>发布活动</h3><button class="m-close" data-close>'+icon('close',16)+'</button></div>'
+    + '<div class="m-b"><div class="form-grid">'
+    +   '<div class="fld full"><label>活动名称<span class="req">*</span></label><input id="pName" placeholder="如：2026 年职工羽毛球联赛·第三轮"></div>'
+    +   '<div class="fld"><label>主办社团<span class="req">*</span></label><select id="pClub">'+opts+'</select></div>'
+    +   '<div class="fld"><label>活动类别</label><select id="pCat"><option>体育类</option><option>文艺类</option><option>生活类</option><option>健康类</option></select></div>'
+    +   '<div class="fld"><label>开始时间<span class="req">*</span></label><input id="pTime" placeholder="2026-12-10 14:00"></div>'
+    +   '<div class="fld"><label>报名上限<span class="req">*</span></label><input id="pCap" type="number" min="1" value="50"></div>'
+    +   '<div class="fld full"><label>活动地点<span class="req">*</span></label><input id="pPlace" placeholder="如：职工活动中心 3 号馆"></div>'
+    +   '<div class="fld full"><label>通知正文</label><textarea id="pNotice" placeholder="请说明集合时间、自备物品与注意事项"></textarea></div>'
+    + '</div></div>'
+    + '<div class="m-f"><button class="btn" data-close>取消</button><button class="btn btn-primary" id="doPub">'+icon('send',16)+'提交审批</button></div>');
+  document.getElementById('doPub').addEventListener('click', function(){
+    const name = document.getElementById('pName').value.trim();
+    const time = document.getElementById('pTime').value.trim();
+    const place = document.getElementById('pPlace').value.trim();
+    if (!name || !time || !place) { toast('err','提交失败','活动名称、开始时间、活动地点为必填项'); return; }
+    /* 替换为 POST /api/activities（后端触发 trg_AfterInsertActivity 自动生成通知） */
+    mockData.activities.unshift({
+      id:'E'+(2617 + mockData.activities.length), name:name, club:document.getElementById('pClub').value,
+      cat:document.getElementById('pCat').value, status:'待开始', place:place, time:time,
+      enrolled:0, cap:parseInt(document.getElementById('pCap').value,10)||50, grad:'gv-cyan',
+      notice:document.getElementById('pNotice').value.trim() || '活动信息待工会办公室复核后统一发布。', roster:[]
+    });
+    closeModal(); switchView('activities');
+    toast('ok','已提交审批','「'+name+'」审批通过后将自动向社团成员发送通知');
+  });
+}
+
+/* ============================================================
+   9. 页面 4 · 数据统计（ECharts 5.5.0）
+   ============================================================ */
+let pieChart = null, barChart = null, statRange = '本月';
+const RANGE_FACTOR = { '本月':1, '本季度':2.6, '本年度':8.4 };
+function renderStats(){
+  const page = document.getElementById('view-stats');
+  page.innerHTML = ''
+    + '<div class="page-head"><div><h1>数据统计</h1>'
+    +   '<p class="sub">统计口径：已确认入社成员 / 已通过审批的活动场次</p></div>'
+    +   '<div class="head-actions"><div class="tabs" id="statTabs">'
+    +     ['本月','本季度','本年度'].map(function(t){ return '<button class="tab'+(t===statRange?' active':'')+'" data-r="'+t+'">'+t+'</button>'; }).join('')
+    +   '</div><button class="btn" id="statExport">'+icon('download',16)+'导出报表</button></div></div>'
+    + '<div class="grid-11">'
+    +   '<div class="card"><div class="card-h"><h3>各社团人数分布</h3><span class="hint" id="pieHint"></span></div>'
+    +     '<div class="card-b"><div class="chart" id="pieBox"></div>'
+    +       '<div class="empty-state" id="pieEmpty"><span class="eico">'+icon('pie',24)+'</span>本月暂无活动记录</div></div>'
+    +     '<div class="card-f">'+icon('users',14)+'<span>口径：状态为「已确认」的入社成员，同一职工参加多个社团按社团各计一次</span></div></div>'
+    +   '<div class="card"><div class="card-h"><h3>各社团活动次数</h3><span class="hint" id="barHint"></span></div>'
+    +     '<div class="card-b"><div class="chart" id="barBox"></div>'
+    +       '<div class="empty-state" id="barEmpty"><span class="eico">'+icon('chart',24)+'</span>本月暂无活动记录</div></div>'
+    +     '<div class="card-f">'+icon('calendar',14)+'<span>口径：已通过工会审批并实际开展的活动场次，每日 06:00 自动汇总</span></div></div>'
+    + '</div>';
+  page.querySelectorAll('#statTabs .tab').forEach(function(t){
+    t.addEventListener('click', function(){
+      page.querySelectorAll('#statTabs .tab').forEach(function(x){ x.classList.remove('active'); });
+      t.classList.add('active');
+      statRange = t.getAttribute('data-r');
+      drawCharts();
+    });
+  });
+  page.querySelector('#statExport').addEventListener('click', function(){
+    toast('ok','报表生成中','《社团参与统计-'+statRange+'.xlsx》开始下载');
+  });
+  drawCharts();
+}
+function drawCharts(){
+  const has = mockData.clubs.length > 0 && mockData.activities.length > 0;
+  if (typeof echarts === 'undefined') {
+    ['pieBox','barBox'].forEach(function(id){ document.getElementById(id).style.display = 'none'; });
+    ['pieEmpty','barEmpty'].forEach(function(id){
+      const e = document.getElementById(id);
+      e.classList.add('show'); e.innerHTML = '图表组件未加载（ECharts CDN 不可达），请检查网络后刷新';
+    });
+    return;
+  }
+  ['pieBox','barBox'].forEach(function(id){ document.getElementById(id).style.display = has ? 'block' : 'none'; });
+  ['pieEmpty','barEmpty'].forEach(function(id){ document.getElementById(id).classList.toggle('show', !has); });
+  if (!has) return;
+
+  const PIE_COLORS = ['#2563EB','#3B82F6','#60A5FA','#7C3AED','#0891B2','#059669'];
+  const f = RANGE_FACTOR[statRange];
+  document.getElementById('pieHint').textContent = statRange + ' · 合计 ' + mockData.clubs.reduce(function(s,c){return s+c.members;},0) + ' 人';
+  document.getElementById('barHint').textContent = statRange + ' · 合计 ' + Math.round(mockData.clubs.reduce(function(s,c){return s+c.acts;},0) * f) + ' 场';
+
+  if (!pieChart) pieChart = echarts.init(document.getElementById('pieBox'));
+  pieChart.setOption({
+    animationDuration: 800, animationEasing: 'cubicOut', animationDurationUpdate: 800, animationEasingUpdate: 'cubicOut',
+    color: PIE_COLORS,
+    tooltip: { trigger:'item', formatter:'{b}<br/>{c} 人（{d}%）',
+      backgroundColor:'#FFFFFF', borderColor:'#E5E7EB', borderWidth:1, padding:[8,12],
+      textStyle:{ color:'#1F2937', fontSize:13 }, extraCssText:'box-shadow:0 6px 20px #00000012;border-radius:8px;' },
+    legend: { bottom: 0, left:'center', icon:'circle', itemWidth:8, itemHeight:8, itemGap:10,
+      width: 200, padding:[0,0,0,0], textStyle:{ color:'#6B7280', fontSize:12 } },
+    series: [{
+      name:'成员数', type:'pie', radius:['52%','74%'], center:['50%','40%'], avoidLabelOverlap:true,
+      itemStyle:{ borderColor:'#FFFFFF', borderWidth:2 },
+      label:{ show:true, position:'outside', formatter:'{d}%', color:'#6B7280', fontSize:12, lineHeight:16 },
+      labelLine:{ show:true, length:10, length2:12, lineStyle:{ color:'#D8DBE2' } },
+      emphasis:{ label:{ show:true, fontSize:13, fontWeight:600, color:'#1F2937' },
+        itemStyle:{ shadowBlur:12, shadowColor:'#00000012' } },
+      data: mockData.clubs.map(function(c){ return { name:c.name, value:c.members }; })
+    }]
+  });
+
+  if (!barChart) barChart = echarts.init(document.getElementById('barBox'));
+  const names = mockData.clubs.map(function(c){ return c.name; });
+  barChart.setOption({
+    animationDuration: 800, animationEasing: 'cubicOut', animationDurationUpdate: 800, animationEasingUpdate: 'cubicOut',
+    grid: { left: 44, right: 20, top: 34, bottom: 46 },
+    tooltip: { trigger:'axis', axisPointer:{ type:'shadow' },
+      backgroundColor:'#FFFFFF', borderColor:'#E5E7EB', borderWidth:1, padding:[8,12],
+      textStyle:{ color:'#1F2937', fontSize:13 }, extraCssText:'box-shadow:0 6px 20px #00000012;border-radius:8px;',
+      formatter:'{b}<br/>活动 {c} 场' },
+    xAxis: { type:'category', data:names, axisTick:{ show:false },
+      axisLine:{ lineStyle:{ color:'#E5E7EB' } },
+      axisLabel:{ color:'#6B7280', fontSize:12, interval:0, lineHeight:16,
+        formatter:function(v){ if(v.length <= 6) return v; const m = Math.ceil(v.length/2); return v.slice(0,m)+'\n'+v.slice(m); } } },
+    yAxis: { type:'value', splitLine:{ lineStyle:{ color:'#EFF0F3', type:'dashed' } },
+      axisLabel:{ color:'#9CA3AF', fontSize:12 }, axisLine:{ show:false }, axisTick:{ show:false } },
+    series: [{
+      type:'bar', barWidth:28,
+      itemStyle:{ borderRadius:[6,6,0,0],
+        color: new echarts.graphic.LinearGradient(0,0,0,1,[
+          { offset:0, color:'#2563EB' }, { offset:1, color:'#93C5FD' }]) },
+      emphasis:{ itemStyle:{ color: new echarts.graphic.LinearGradient(0,0,0,1,[
+          { offset:0, color:'#1D4ED8' }, { offset:1, color:'#60A5FA' }]) } },
+      label:{ show:true, position:'top', color:'#1F2937', fontSize:12, fontWeight:600 },
+      data: mockData.clubs.map(function(c){ return Math.round(c.acts * f); })
+    }]
+  });
+  setTimeout(function(){ if(pieChart) pieChart.resize(); if(barChart) barChart.resize(); }, 60);
+}
+
+/* ============================================================
+   10. 未开放模块的空状态
+   ============================================================ */
+function renderBlank(key){
+  const page = document.getElementById('view-blank');
+  page.innerHTML = ''
+    + '<div class="page-head"><div><h1>'+esc(CRUMB[key])+'</h1><p class="sub">'+esc(BLANK_DESC[key]||'该模块正在建设中')+'</p></div></div>'
+    + '<div class="card"><div class="empty-state show"><span class="eico">'+icon('inbox',24)+'</span>'
+    +   '该模块界面尚未纳入本次演示范围，可在后续迭代中补充'
+    +   '<button class="btn btn-sm" id="backWs">返回工作台</button></div></div>';
+  page.querySelector('#backWs').addEventListener('click', function(){ switchView('workspace'); });
+}
+
+/* ============================================================
+   11. 全局事件绑定
+   ============================================================ */
+document.getElementById('brandLogo').innerHTML = icon('trophy',18);
+document.getElementById('searchIco').innerHTML = icon('search',16);
+document.getElementById('bellIco').innerHTML = icon('bell',18);
+document.getElementById('helpIco').innerHTML = icon('help',18);
+document.getElementById('sidebar').addEventListener('click', function(e){
+  const it = e.target.closest('.nav-item');
+  if (it && it.getAttribute('aria-disabled') !== 'true') switchView(it.getAttribute('data-view'));
+});
+document.getElementById('mask').addEventListener('click', function(e){
+  if (e.target === this || e.target.closest('[data-close]')) closeModal();
+});
+document.addEventListener('keydown', function(e){ if (e.key === 'Escape') closeModal(); });
+document.getElementById('btnBell').addEventListener('click', function(){
+  toast('info','3 条未读通知','「光影四季」职工摄影展报名提醒 · 2 条审批待办');
+});
+document.getElementById('btnHelp').addEventListener('click', function(){
+  toast('info','操作指引','发布活动 → 工会审批 → 自动通知社团成员 → 报名审核 → 签到');
+});
+document.getElementById('globalSearch').addEventListener('keydown', function(e){
+  if (e.key === 'Enter' && e.target.value.trim()) {
+    clubFilter.kw = e.target.value.trim();
+    switchView('clubs');
+    toast('info','已按关键词检索','「'+e.target.value.trim()+'」');
+  }
+});
+window.addEventListener('resize', function(){ if(pieChart) pieChart.resize(); if(barChart) barChart.resize(); });
+
+switchView('workspace');
+</script>
+</body>
+</html>

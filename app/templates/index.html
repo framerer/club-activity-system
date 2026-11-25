@@ -1,0 +1,998 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>职工社团活动管理系统</title>
+
+  <!-- Bootstrap 5 -->
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <!-- FontAwesome 6 -->
+  <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css" rel="stylesheet">
+
+  <style>
+    /* ===================== 全局设计变量 ===================== */
+    :root {
+      --primary: #0d6efd;
+      --primary-dark: #0a58ca;
+      --primary-light: #e7f1ff;
+      --sidebar-w: 240px;
+      --text-main: #1f2937;
+      --text-muted: #6b7280;
+      --bg-body: #f4f7fb;
+      --card-shadow: 0 2px 10px rgba(15, 42, 90, .06);
+      --card-shadow-hover: 0 10px 26px rgba(13, 110, 253, .16);
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", Roboto, sans-serif;
+      background: var(--bg-body);
+      color: var(--text-main);
+      font-size: 14px;
+    }
+
+    /* ===================== 左侧导航栏 ===================== */
+    .sidebar {
+      position: fixed; inset: 0 auto 0 0;
+      width: var(--sidebar-w);
+      background: linear-gradient(180deg, #0b3d91 0%, #0d6efd 100%);
+      color: #fff;
+      display: flex; flex-direction: column;
+      z-index: 1030;
+      transition: transform .28s ease;
+    }
+    .sidebar .brand {
+      display: flex; align-items: center; gap: 10px;
+      padding: 20px 18px 16px;
+      border-bottom: 1px solid rgba(255,255,255,.15);
+    }
+    .sidebar .brand .logo {
+      width: 38px; height: 38px; border-radius: 11px;
+      background: rgba(255,255,255,.18);
+      display: grid; place-items: center; font-size: 18px;
+    }
+    .sidebar .brand h1 { font-size: 15px; font-weight: 700; margin: 0; line-height: 1.3; }
+    .sidebar .brand small { opacity: .65; font-size: 11px; }
+
+    .nav-menu { list-style: none; padding: 14px 12px; margin: 0; flex: 1; }
+    .nav-menu .group-title {
+      font-size: 11px; letter-spacing: 1px; opacity: .55;
+      padding: 10px 12px 6px; text-transform: uppercase;
+    }
+    .nav-item-link {
+      display: flex; align-items: center; gap: 12px;
+      padding: 11px 14px; margin-bottom: 4px;
+      border-radius: 10px; color: rgba(255,255,255,.82);
+      cursor: pointer; text-decoration: none;
+      transition: background .18s ease, color .18s ease, padding .18s ease;
+    }
+    .nav-item-link i { width: 18px; text-align: center; font-size: 15px; }
+    .nav-item-link:hover { background: rgba(255,255,255,.12); color: #fff; padding-left: 18px; }
+    .nav-item-link.active {
+      background: #fff; color: var(--primary); font-weight: 700;
+      box-shadow: 0 6px 16px rgba(0,0,0,.18);
+    }
+    .nav-item-link .badge { margin-left: auto; }
+
+    .sidebar-foot { padding: 14px 18px; font-size: 11px; opacity: .6; border-top: 1px solid rgba(255,255,255,.15); }
+
+    /* ===================== 右侧内容区 ===================== */
+    .main { margin-left: var(--sidebar-w); min-height: 100vh; }
+
+    .topbar {
+      background: #fff; padding: 16px 26px;
+      display: flex; align-items: center; gap: 14px;
+      box-shadow: var(--card-shadow); position: sticky; top: 0; z-index: 1020;
+    }
+    .topbar h2 { font-size: 18px; font-weight: 700; margin: 0; }
+    .topbar .sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .topbar .spacer { flex: 1; }
+    .user-chip { display: flex; align-items: center; gap: 9px; }
+    .avatar {
+      width: 34px; height: 34px; border-radius: 50%;
+      background: linear-gradient(135deg, #0d6efd, #6610f2);
+      color: #fff; display: grid; place-items: center; font-size: 13px; font-weight: 700;
+    }
+
+    .content { padding: 22px 26px 34px; }
+
+    /* ===================== 卡片 ===================== */
+    .card {
+      border: none; border-radius: var(--radius);
+      box-shadow: var(--card-shadow); background: #fff;
+    }
+    .card-header-custom {
+      padding: 15px 20px; border-bottom: 1px solid #eef1f6;
+      display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 15px;
+    }
+    .card-header-custom .title-icon {
+      width: 30px; height: 30px; border-radius: 9px; background: var(--primary-light);
+      color: var(--primary); display: grid; place-items: center; font-size: 14px;
+    }
+
+    /* 统计卡片 */
+    .stat-card {
+      position: relative; overflow: hidden; padding: 20px;
+      transition: transform .22s ease, box-shadow .22s ease;
+    }
+    .stat-card:hover { transform: translateY(-4px); box-shadow: var(--card-shadow-hover); }
+    .stat-card .icon {
+      width: 52px; height: 52px; border-radius: 15px;
+      display: grid; place-items: center; font-size: 22px; color: #fff;
+    }
+    .stat-card .value { font-size: 30px; font-weight: 800; line-height: 1.1; margin-top: 14px; }
+    .stat-card .label { color: var(--text-muted); font-size: 13px; margin-top: 2px; }
+    .stat-card .trend { font-size: 12px; margin-top: 8px; }
+    .stat-card::after {           /* 右上角装饰圆 */
+      content: ""; position: absolute; right: -28px; top: -28px;
+      width: 96px; height: 96px; border-radius: 50%; background: rgba(13,110,253,.05);
+    }
+    .bg-grad-blue   { background: linear-gradient(135deg, #0d6efd, #4dabf7); }
+    .bg-grad-green  { background: linear-gradient(135deg, #12b886, #63e6be); }
+    .bg-grad-orange { background: linear-gradient(135deg, #f76707, #ffa94d); }
+    .bg-grad-purple { background: linear-gradient(135deg, #7048e8, #b197fc); }
+
+    /* ===================== 通知滚动列表 ===================== */
+    .notice-scroll { height: 330px; overflow: hidden; position: relative; padding: 4px 6px; }
+    .notice-track { transition: transform .5s ease; }
+    .notice-item {
+      display: flex; gap: 12px; padding: 12px 14px; margin-bottom: 8px;
+      border-radius: 11px; background: #fafbfe; border: 1px solid #eef1f6;
+      cursor: default; transition: background .18s, border-color .18s;
+    }
+    .notice-item:hover { background: var(--primary-light); border-color: #cfe1ff; }
+    .notice-item .dot {
+      width: 34px; height: 34px; border-radius: 10px; flex: none;
+      display: grid; place-items: center; color: #fff; font-size: 14px;
+    }
+    .notice-item .txt { min-width: 0; }
+    .notice-item .t { font-weight: 700; font-size: 13.5px; margin-bottom: 3px;
+      display: flex; align-items: center; gap: 8px; }
+    .notice-item .c { color: var(--text-muted); font-size: 12.5px;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .notice-item .m { font-size: 11.5px; color: #9aa4b2; margin-top: 4px; }
+
+    /* ===================== 表格 ===================== */
+    .table-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px; }
+    .seg { display: inline-flex; background: #eef2f8; border-radius: 10px; padding: 3px; }
+    .seg button {
+      border: 0; background: transparent; padding: 6px 15px; border-radius: 8px;
+      font-size: 13px; color: var(--text-muted); cursor: pointer; transition: .18s;
+    }
+    .seg button.on { background: #fff; color: var(--primary); font-weight: 700; box-shadow: 0 1px 5px rgba(0,0,0,.10); }
+
+    .table > :not(caption) > * > * { padding: 13px 14px; }
+    .table thead th {
+      background: #f7f9fc; color: #5b6472; font-weight: 600; font-size: 12.5px;
+      border-bottom: 1px solid #e8edf5; white-space: nowrap;
+    }
+    .table tbody tr { transition: background .16s; }
+    .table tbody tr:hover { background: #f6faff; }
+    .avatar-sm {
+      width: 32px; height: 32px; border-radius: 50%; flex: none;
+      background: var(--primary-light); color: var(--primary);
+      display: grid; place-items: center; font-size: 12px; font-weight: 700;
+    }
+    .cell-person { display: flex; align-items: center; gap: 10px; }
+    .cell-person .nm { font-weight: 600; }
+    .cell-person .dp { font-size: 11.5px; color: var(--text-muted); }
+
+    /* 状态徽章 */
+    .badge { font-weight: 600; padding: .42em .78em; border-radius: 20px; font-size: 12px; }
+    .st-pending  { background: #fff4e0; color: #b76e00; }
+    .st-accepted { background: #e3f9ee; color: #087a43; }
+    .st-rejected { background: #ffe4e6; color: #b02a37; }
+
+    .btn-ghost {
+      border: 1px solid #dbe3ee; background: #fff; color: #475569;
+      font-size: 12.5px; padding: 4px 11px; border-radius: 8px; transition: .16s;
+    }
+    .btn-ghost.ok:hover   { background: #12b886; border-color: #12b886; color: #fff; }
+    .btn-ghost.no:hover   { background: #e03131; border-color: #e03131; color: #fff; }
+    .btn-ghost:disabled   { opacity: .45; cursor: not-allowed; }
+
+    tr.row-updated { animation: flashRow 1.4s ease; }
+    @keyframes flashRow {
+      0%   { background: #d0e6ff; }
+      100% { background: transparent; }
+    }
+
+    .empty-state { text-align: center; padding: 46px 20px; color: #9aa4b2; }
+    .empty-state i { font-size: 42px; margin-bottom: 12px; opacity: .5; }
+
+    /* 骨架屏 */
+    .skeleton { height: 13px; border-radius: 6px; background: linear-gradient(90deg,#eef2f7 25%,#f7fafc 50%,#eef2f7 75%);
+      background-size: 200% 100%; animation: sk 1.2s infinite; }
+    @keyframes sk { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+    /* 图表 */
+    .chart-box { height: 340px; width: 100%; }
+
+    /* 视图切换动画 */
+    .view { display: none; animation: fadeUp .3s ease; }
+    .view.on { display: block; }
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+    /* Toast 容器 */
+    .toast-container { position: fixed; top: 18px; right: 18px; z-index: 1090; }
+
+    /* 移动端 */
+    .menu-btn { display: none; }
+    @media (max-width: 991.98px) {
+      .sidebar { transform: translateX(-100%); }
+      .sidebar.show { transform: none; }
+      .main { margin-left: 0; }
+      .menu-btn { display: inline-grid; }
+      .stat-card .value { font-size: 25px; }
+    }
+  </style>
+</head>
+
+<body>
+
+<!-- ============================ 左侧导航 ============================ -->
+<aside class="sidebar" id="sidebar">
+  <div class="brand">
+    <div class="logo"><i class="fa-solid fa-people-group"></i></div>
+    <div>
+      <h1>职工社团活动<br>管理系统</h1>
+      <small>Club Activity Admin</small>
+    </div>
+  </div>
+
+  <ul class="nav-menu">
+    <li class="group-title">业务导航</li>
+    <li>
+      <a class="nav-item-link active" data-view="dashboard">
+        <i class="fa-solid fa-gauge-high"></i><span>系统概览</span>
+      </a>
+    </li>
+    <li>
+      <a class="nav-item-link" data-view="approve">
+        <i class="fa-solid fa-clipboard-check"></i><span>入社审批</span>
+        <span class="badge text-bg-warning rounded-pill" id="navPendingBadge" style="display:none">0</span>
+      </a>
+    </li>
+    <li>
+      <a class="nav-item-link" data-view="stats">
+        <i class="fa-solid fa-chart-pie"></i><span>数据统计</span>
+      </a>
+    </li>
+    <li class="group-title">系统</li>
+    <li>
+      <a class="nav-item-link" data-view="about">
+        <i class="fa-solid fa-circle-info"></i><span>关于本系统</span>
+      </a>
+    </li>
+  </ul>
+
+  <div class="sidebar-foot">
+    <i class="fa-solid fa-database"></i> 数据后端：<span id="backendTag">{{ backend }}</span><br>
+    SQL Server + Flask + Bootstrap 5
+  </div>
+</aside>
+
+<!-- ============================ 右侧内容 ============================ -->
+<div class="main">
+  <header class="topbar">
+    <button class="btn btn-light btn-sm menu-btn" id="menuBtn"><i class="fa-solid fa-bars"></i></button>
+    <div>
+      <h2 id="pageTitle">系统概览</h2>
+      <div class="sub" id="pageSub">实时掌握社团、职工与活动的整体运行情况</div>
+    </div>
+    <div class="spacer"></div>
+    <div class="text-end d-none d-md-block">
+      <div class="small text-muted"><i class="fa-regular fa-calendar"></i> <span id="todayText"></span></div>
+      <div class="small text-muted"><i class="fa-regular fa-clock"></i> <span id="clockText"></span></div>
+    </div>
+    <button class="btn btn-primary btn-sm" id="globalRefresh">
+      <i class="fa-solid fa-arrows-rotate"></i> 刷新数据
+    </button>
+    <div class="user-chip">
+      <div class="avatar">管</div>
+      <div class="d-none d-lg-block">
+        <div class="fw-bold" style="font-size:13px">系统管理员</div>
+        <div class="text-muted" style="font-size:11.5px">工会信息中心</div>
+      </div>
+    </div>
+  </header>
+
+  <div class="content">
+    <!-- 数据库异常提示条 -->
+    <div class="alert alert-danger py-3" id="dbAlert" style="display:none">
+      <i class="fa-solid fa-triangle-exclamation me-1"></i>
+      <span id="dbAlertText"></span>
+      <div class="small mt-2 opacity-75">
+        请检查 app.py 中的环境变量 MSSQL_SERVER / MSSQL_USER / MSSQL_PASSWORD / MSSQL_DB，
+        或确认 SQL Server 的 TCP/IP 协议与 1433 端口已开启。
+      </div>
+    </div>
+
+    <!-- ==================== 视图一：数据看板 ==================== -->
+    <section class="view on" id="view-dashboard">
+      <div class="row g-4" id="statRow">
+        <!-- 四个统计卡片由 JS 渲染 -->
+      </div>
+
+      <div class="row g-4 mt-1">
+        <div class="col-xl-8">
+          <div class="card h-100">
+            <div class="card-header-custom">
+              <div class="title-icon"><i class="fa-solid fa-bullhorn"></i></div>
+              最近活动通知
+              <span class="text-muted fw-normal small ms-1">（自动滚动，鼠标悬停暂停）</span>
+              <div class="spacer" style="margin-left:auto"></div>
+              <button class="btn-ghost" id="noticeRefresh"><i class="fa-solid fa-rotate"></i></button>
+            </div>
+            <div class="notice-scroll" id="noticeScroll">
+              <div class="notice-track" id="noticeTrack">
+                <div class="empty-state"><div class="skeleton" style="width:60%;margin:8px auto"></div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="col-xl-4">
+          <div class="card h-100">
+            <div class="card-header-custom">
+              <div class="title-icon"><i class="fa-solid fa-list-check"></i></div>待审批速览
+            </div>
+            <div class="p-3" id="pendingQuick">
+              <div class="skeleton mb-2" style="width:80%"></div>
+              <div class="skeleton mb-2" style="width:65%"></div>
+              <div class="skeleton" style="width:70%"></div>
+            </div>
+            <div class="p-3 pt-0">
+              <button class="btn btn-primary w-100" data-goto="approve">
+                <i class="fa-solid fa-gavel"></i> 前往处理审批
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图二：入社审批 ==================== -->
+    <section class="view" id="view-approve">
+      <div class="card">
+        <div class="table-toolbar">
+          <div class="seg" id="statusSeg">
+            <button class="on" data-status="待确认"><i class="fa-regular fa-hourglass-half me-1"></i>待确认</button>
+            <button data-status="全部"><i class="fa-solid fa-layer-group me-1"></i>全部记录</button>
+          </div>
+          <div class="position-relative" style="max-width:260px">
+            <i class="fa-solid fa-magnifying-glass position-absolute top-50 translate-middle-y ms-3 text-muted small"></i>
+            <input class="form-control form-control-sm ps-5" id="searchInput"
+                   placeholder="搜索职工姓名 / 社团名称" style="border-radius:9px;padding-left:2.1rem">
+          </div>
+          <div style="margin-left:auto" class="d-flex align-items-center gap-2">
+            <span class="text-muted small">共 <b id="appTotal">0</b> 条</span>
+            <button class="btn btn-primary btn-sm" id="appRefresh">
+              <i class="fa-solid fa-arrows-rotate"></i> 刷新
+            </button>
+          </div>
+        </div>
+
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead>
+              <tr>
+                <th>申请职工</th><th>申请社团</th><th>社团负责人</th>
+                <th>申请时间</th><th>审批状态</th><th>审批时间 / 意见</th>
+                <th class="text-end pe-4">操作</th>
+              </tr>
+            </thead>
+            <tbody id="appTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图三：数据统计 ==================== -->
+    <section class="view" id="view-stats">
+      <div class="row g-4">
+        <div class="col-xl-6">
+          <div class="card h-100">
+            <div class="card-header-custom">
+              <div class="title-icon"><i class="fa-solid fa-chart-pie"></i></div>
+              各社团已确认人数占比
+              <span class="text-muted fw-normal small ms-auto" id="statsTime1"></span>
+            </div>
+            <div class="p-2"><div class="chart-box" id="pieChart"></div></div>
+          </div>
+        </div>
+        <div class="col-xl-6">
+          <div class="card h-100">
+            <div class="card-header-custom">
+              <div class="title-icon"><i class="fa-solid fa-chart-column"></i></div>
+              各社团举办活动场次
+              <span class="text-muted fw-normal small ms-auto" id="statsTime2"></span>
+            </div>
+            <div class="p-2"><div class="chart-box" id="barChart"></div></div>
+          </div>
+        </div>
+      </div>
+      <div class="alert alert-light border mt-4 small text-muted">
+        <i class="fa-solid fa-circle-info me-1"></i>
+        统计口径说明：两项指标均以社团表为主表做 <b>LEFT JOIN</b>，
+        因此"暂无成员"或"尚未开展活动"的社团仍会出现在图表中（取值为 0），
+        避免报表漏项；已确认人数只统计参加表中状态为"已确认"的记录。
+      </div>
+    </section>
+
+    <!-- ==================== 视图四：关于 ==================== -->
+    <section class="view" id="view-about">
+      <div class="card p-4">
+        <h5 class="fw-bold mb-3"><i class="fa-solid fa-cube text-primary me-2"></i>职工社团活动管理系统</h5>
+        <p class="text-muted">本课程设计以"职工—社团—活动"三条业务主线为核心，实现基本信息维护、入社报名审批、
+          活动组织与通知发布、参加活动、查询统计五个子系统。</p>
+        <div class="row g-3 mt-1">
+          <div class="col-md-4"><div class="border rounded-3 p-3 h-100">
+            <div class="fw-bold mb-1"><i class="fa-solid fa-database text-primary me-1"></i>数据库层</div>
+            <div class="small text-muted">SQL Server 2016，5 张基本表，主键 / 外键 / CHECK 约束保证实体完整性与参照完整性。</div>
+          </div></div>
+          <div class="col-md-4"><div class="border rounded-3 p-3 h-100">
+            <div class="fw-bold mb-1"><i class="fa-brands fa-python text-primary me-1"></i>服务层</div>
+            <div class="small text-muted">Python Flask + pymssql，参数化查询防止 SQL 注入，审批逻辑使用事务保证原子性。</div>
+          </div></div>
+          <div class="col-md-4"><div class="border rounded-3 p-3 h-100">
+            <div class="fw-bold mb-1"><i class="fa-solid fa-desktop text-primary me-1"></i>表现层</div>
+            <div class="small text-muted">Bootstrap 5 + 原生 JavaScript + ECharts，Fetch 异步交互，无 jQuery 依赖。</div>
+          </div></div>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- ============================ 审批确认模态框 ============================ -->
+<div class="modal fade" id="confirmModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border:none;border-radius:16px">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title fw-bold" id="cmTitle">
+          <i class="fa-solid fa-circle-check text-success me-1"></i>确认通过该申请
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body pt-3">
+        <div class="bg-light rounded-3 p-3 mb-3" style="font-size:13px">
+          <div class="d-flex justify-content-between"><span class="text-muted">申请职工</span><b id="cmEmp">—</b></div>
+          <div class="d-flex justify-content-between mt-1"><span class="text-muted">申请社团</span><b id="cmClub">—</b></div>
+          <div class="d-flex justify-content-between mt-1"><span class="text-muted">申请时间</span><span id="cmDate">—</span></div>
+        </div>
+        <p class="mb-2 text-muted small" id="cmHint">通过后该职工将加入社团名册，并自动向其发送一条"审批结果"通知。</p>
+        <label class="form-label small fw-bold">审批意见（可选，将写入参加表）</label>
+        <textarea class="form-control" id="cmRemark" rows="2" maxlength="100"
+                  placeholder="例如：名额充足，欢迎加入"></textarea>
+        <div class="form-text"><span id="cmCount">0</span> / 100</div>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn" id="cmSubmit">确认审批</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ Toast 容器 ============================ -->
+<div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
+
+<!-- 依赖脚本 -->
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+
+<script>
+/* ============================================================================
+   职工社团活动管理系统 —— 前端交互脚本（原生 JavaScript，无 jQuery）
+   模块划分：工具函数 → 请求封装 → 看板 → 审批 → 图表 → 路由与初始化
+   ========================================================================== */
+
+/* ---------------------------- 0. 全局状态 ---------------------------- */
+const state = {
+  view: 'dashboard',
+  status: '待确认',
+  keyword: '',
+  pending: 0,
+  rows: []
+};
+const pieChart = echarts.init(document.getElementById('pieChart'));
+const barChart = echarts.init(document.getElementById('barChart'));
+let noticeTimer = null, noticeIndex = 0, noticePaused = false;
+
+/* ---------------------------- 1. 工具函数 ---------------------------- */
+const $  = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+/** HTML 转义：所有来自数据库的文本都必须转义后再插入 DOM，防止 XSS */
+function esc(text) {
+  if (text === null || text === undefined) return '';
+  return String(text)
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+/** 相对时间显示，比完整时间戳更适合放在列表里 */
+function fromNow(str) {
+  if (!str) return '—';
+  const t = new Date(String(str).replace(/-/g, '/'));
+  if (isNaN(t)) return esc(str);
+  const diff = (Date.now() - t.getTime()) / 1000;
+  if (diff < 60) return '刚刚';
+  if (diff < 3600) return Math.floor(diff / 60) + ' 分钟前';
+  if (diff < 86400) return Math.floor(diff / 3600) + ' 小时前';
+  if (diff < 86400 * 30) return Math.floor(diff / 86400) + ' 天前';
+  return esc(str.slice(0, 10));
+}
+
+const BADGE = {
+  '待确认': '<span class="badge st-pending"><i class="fa-regular fa-hourglass-half me-1"></i>待确认</span>',
+  '已确认': '<span class="badge st-accepted"><i class="fa-solid fa-check me-1"></i>已确认</span>',
+  '已拒绝': '<span class="badge st-rejected"><i class="fa-solid fa-xmark me-1"></i>已拒绝</span>'
+};
+
+/* ---------------------------- 2. Fetch 请求封装 ---------------------------- */
+async function api(url, options = {}) {
+  const resp = await fetch(url, Object.assign({
+    headers: { 'Content-Type': 'application/json' }
+  }, options));
+  let json;
+  try {
+    json = await resp.json();
+  } catch (e) {
+    throw new Error('返回内容不是合法 JSON（HTTP ' + resp.status + '）');
+  }
+  if (json.code !== 0) throw new Error(json.message || ('请求失败，HTTP ' + resp.status));
+  return json;
+}
+
+/** 统一错误提示：数据库不可用时给出可操作的排查线索 */
+function showError(err) {
+  const box = $('#dbAlert');
+  $('#dbAlertText').textContent = '数据读取失败：' + err.message;
+  box.style.display = 'block';
+  showToast('数据加载失败：' + err.message, 'error');
+  clearTimeout(showError._t);
+  showError._t = setTimeout(() => (box.style.display = 'none'), 9000);
+}
+
+/* ---------------------------- 3. Toast 提示 ---------------------------- */
+function showToast(message, type = 'success') {
+  const conf = {
+    success: { icon: 'fa-circle-check',  cls: 'text-success' },
+    error:   { icon: 'fa-circle-xmark',  cls: 'text-danger'  },
+    info:    { icon: 'fa-circle-info',   cls: 'text-primary' }
+  }[type] || { icon: 'fa-circle-info', cls: 'text-primary' };
+
+  const el = document.createElement('div');
+  el.className = 'toast align-items-center border-0';
+  el.setAttribute('role', 'alert');
+  el.innerHTML =
+    '<div class="d-flex">' +
+      '<div class="toast-body">' +
+        '<i class="fa-solid ' + conf.icon + ' ' + conf.cls + ' me-2"></i>' + esc(message) +
+      '</div>' +
+      '<button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast"></button>' +
+    '</div>';
+  $('#toastContainer').appendChild(el);
+  const t = new bootstrap.Toast(el, { delay: 2600 });
+  t.show();
+  el.addEventListener('hidden.bs.toast', () => el.remove());
+}
+
+/* ---------------------------- 4. 数据看板 ---------------------------- */
+const CARD_DEFS = [
+  { key: 'clubCount',     label: '累计社团数', unit: '个', icon: 'fa-users-rectangle', grad: 'bg-grad-blue',
+    hint: d => '其中正常运营 ' + d.clubCount + ' 个' },
+  { key: 'employeeCount', label: '总职工数',   unit: '人', icon: 'fa-user-group',      grad: 'bg-grad-green',
+    hint: () => '覆盖全部部门' },
+  { key: 'pendingCount',  label: '待审批人数', unit: '条', icon: 'fa-file-signature',  grad: 'bg-grad-orange',
+    hint: d => d.pendingCount > 0 ? '有 ' + d.pendingCount + ' 条申请等待处理' : '全部申请已处理完毕' },
+  { key: 'activityCount', label: '本月活动场次', unit: '场', icon: 'fa-calendar-check', grad: 'bg-grad-purple',
+    hint: d => '统计月份 ' + (d.month || '') }
+];
+
+async function loadDashboard() {
+  try {
+    const { data } = await api('/api/dashboard');
+    state.pending = data.pendingCount;
+    renderCards(data);
+    renderPendingQuick(data);
+    updateNavBadge();
+  } catch (err) { showError(err); }
+}
+
+function renderCards(d) {
+  $('#statRow').innerHTML = CARD_DEFS.map(c => `
+    <div class="col-6 col-xl-3">
+      <div class="card stat-card">
+        <div class="icon ${c.grad}"><i class="fa-solid ${c.icon}"></i></div>
+        <div class="value" data-count="${d[c.key]}">0</div>
+        <div class="label">${c.label}<span class="text-muted ms-1">${c.unit}</span></div>
+        <div class="trend text-muted"><i class="fa-solid fa-arrow-trend-up text-primary me-1"></i>${esc(c.hint(d))}</div>
+      </div>
+    </div>`).join('');
+  $$('#statRow .value').forEach(countUp);
+}
+
+/** 数字滚动动画：让看板"活"起来 */
+function countUp(el) {
+  const target = parseInt(el.dataset.count, 10) || 0;
+  const dur = 700, t0 = performance.now();
+  (function step(now) {
+    const p = Math.min((now - t0) / dur, 1);
+    el.textContent = Math.round(target * (1 - Math.pow(1 - p, 3)));
+    if (p < 1) requestAnimationFrame(step);
+  })(t0);
+}
+
+function renderPendingQuick(d) {
+  const box = $('#pendingQuick');
+  if (!d.pendingCount) {
+    box.innerHTML = '<div class="empty-state py-4"><i class="fa-regular fa-face-smile"></i>' +
+      '<div>当前没有待审批的申请</div></div>';
+    return;
+  }
+  box.innerHTML = `
+    <div class="d-flex align-items-center gap-3 p-3 rounded-3 mb-2"
+         style="background:linear-gradient(135deg,#fff4e6,#fff9ec)">
+      <i class="fa-solid fa-bell text-warning fs-4"></i>
+      <div><div class="fs-4 fw-bold text-dark">${d.pendingCount}</div>
+        <div class="small text-muted">条入社申请等待负责人审批</div></div>
+    </div>
+    <div class="small text-muted">
+      <i class="fa-solid fa-circle-info me-1"></i>
+      审批通过后系统会自动写入审批人、审批时间，并向申请职工推送一条"审批结果"通知。
+    </div>`;
+}
+
+function updateNavBadge() {
+  const b = $('#navPendingBadge');
+  b.textContent = state.pending;
+  b.style.display = state.pending > 0 ? 'inline-block' : 'none';
+}
+
+/* ---------------------------- 5. 通知滚动列表 ---------------------------- */
+const NOTICE_ICON = {
+  '活动通知': ['fa-bullhorn', 'bg-primary'],
+  '活动变更': ['fa-pen-to-square', 'bg-warning'],
+  '审批结果': ['fa-gavel', 'bg-success'],
+  '社团公告': ['fa-megaphone', 'bg-info']
+};
+
+async function loadNotices() {
+  try {
+    const { data } = await api('/api/notices?limit=10');
+    renderNotices(data);
+  } catch (err) { showError(err); }
+}
+
+function renderNotices(list) {
+  const track = $('#noticeTrack');
+  if (!list.length) {
+    track.innerHTML = '<div class="empty-state"><i class="fa-regular fa-bell-slash"></i><div>暂无通知记录</div></div>';
+    return;
+  }
+  track.innerHTML = list.map(n => {
+    const [icon, color] = NOTICE_ICON[n['通知类型']] || ['fa-bell', 'bg-secondary'];
+    return `
+      <div class="notice-item">
+        <div class="dot ${color}"><i class="fa-solid ${icon}"></i></div>
+        <div class="txt">
+          <div class="t">${esc(n['标题'])}
+            <span class="badge st-pending" style="font-size:10.5px">${esc(n['通知类型'])}</span></div>
+          <div class="c">${esc(n['内容'])}</div>
+          <div class="m">
+            <i class="fa-regular fa-user"></i> ${esc(n['发送人'] || '系统')}
+            <span class="mx-1">·</span>
+            <i class="fa-solid fa-building"></i> ${esc(n['社团名称'] || '全体职工')}
+            <span class="mx-1">·</span>
+            <i class="fa-regular fa-clock"></i> ${fromNow(n['发送时间'])}
+          </div>
+        </div>
+      </div>`;
+  }).join('');
+  startAutoScroll();
+}
+
+/** 定时轮流向下滚动，鼠标悬停时暂停，滚到底部后回到顶部 */
+function startAutoScroll() {
+  clearInterval(noticeTimer);
+  noticeIndex = 0;
+  noticeTimer = setInterval(() => {
+    if (noticePaused) return;
+    const box = $('#noticeScroll');
+    const items = $$('.notice-item', box);
+    if (!items.length) return;
+    noticeIndex = (noticeIndex + 1) % items.length;
+    const offset = Math.max(0, Math.min(
+      items[noticeIndex].offsetTop - box.offsetTop - 6,
+      box.scrollHeight - box.clientHeight));
+    box.scrollTo({ top: offset, behavior: 'smooth' });
+  }, 2600);
+}
+
+/* ---------------------------- 6. 入社审批 ---------------------------- */
+async function loadApplications(highlightKey) {
+  const tbody = $('#appTableBody');
+  tbody.innerHTML = skeletonRows(4);
+  try {
+    const qs = new URLSearchParams({ status: state.status, keyword: state.keyword });
+    const { data, total } = await api('/api/applications?' + qs.toString());
+    state.rows = data;
+    $('#appTotal').textContent = total;
+    renderTable(data, highlightKey);
+  } catch (err) {
+    tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state">' +
+      '<i class="fa-solid fa-plug-circle-xmark"></i><div>数据加载失败</div></div></td></tr>';
+    showError(err);
+  }
+}
+
+function skeletonRows(n) {
+  return Array.from({ length: n }).map(() =>
+    '<tr>' + Array.from({ length: 7 }).map((_, i) =>
+      `<td><div class="skeleton" style="width:${70 - i * 6}%"></div></td>`).join('') + '</tr>'
+  ).join('');
+}
+
+function renderTable(rows, highlightKey) {
+  const tbody = $('#appTableBody');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state">' +
+      '<i class="fa-regular fa-folder-open"></i><div>没有符合条件的申请记录</div>' +
+      '<div class="small mt-1">切换上方筛选条件，或点击刷新按钮重试</div></div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map(r => {
+    const key = r['职工号'] + '|' + r['社团编号'];
+    const editable = r['状态'] === '待确认';
+    const audit = r['审批时间']
+      ? `<div class="small text-muted">${esc(String(r['审批时间']).slice(0, 16))}</div>
+         <div class="small">审批人：${esc(r['审批人'] || '—')}｜${esc(r['审批意见'] || '无意见')}</div>`
+      : '<span class="text-muted small">尚未审批</span>';
+    return `
+      <tr data-key="${esc(key)}" class="${key === highlightKey ? 'row-updated' : ''}">
+        <td>
+          <div class="cell-person">
+            <div class="avatar-sm">${esc((r['姓名'] || '?').slice(0, 1))}</div>
+            <div><div class="nm">${esc(r['姓名'])}</div>
+                 <div class="dp">${esc(r['部门'] || '—')} · ${esc(r['职工号'])}</div></div>
+          </div>
+        </td>
+        <td><span class="fw-semibold">${esc(r['社团名称'])}</span>
+            <div class="small text-muted">${esc(r['社团编号'])}</div></td>
+        <td>${esc(r['负责人'] || '—')}</td>
+        <td class="small text-muted">${esc(r['申请日期'] || '—')}</td>
+        <td>${BADGE[r['状态']] || esc(r['状态'])}</td>
+        <td>${audit}</td>
+        <td class="text-end pe-4">
+          ${editable ? `
+            <button class="btn-ghost ok" data-act="已确认" data-key="${esc(key)}">
+              <i class="fa-solid fa-check"></i> 同意</button>
+            <button class="btn-ghost no ms-1" data-act="已拒绝" data-key="${esc(key)}">
+              <i class="fa-solid fa-xmark"></i> 拒绝</button>`
+          : `<button class="btn-ghost" disabled><i class="fa-solid fa-lock"></i> 已处理</button>`}
+        </td>
+      </tr>`;
+  }).join('');
+}
+
+/* 事件委托：只绑定一次，避免每次渲染都重复创建监听器造成内存泄漏 */
+$('#appTableBody').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-act]');
+  if (!btn) return;
+  const [empId, clubId] = btn.dataset.key.split('|');
+  const row = state.rows.find(r => r['职工号'] === empId && r['社团编号'] === clubId);
+  if (row) openConfirmModal(row, btn.dataset.act);
+});
+
+/* ---------------------------- 7. 审批模态框 ---------------------------- */
+const confirmModal = new bootstrap.Modal($('#confirmModal'));
+let modalTarget = null;
+
+function openConfirmModal(row, result) {
+  modalTarget = { row, result };
+  const accept = result === '已确认';
+  $('#cmTitle').innerHTML = accept
+    ? '<i class="fa-solid fa-circle-check text-success me-1"></i>确认通过该申请'
+    : '<i class="fa-solid fa-circle-xmark text-danger me-1"></i>确认拒绝该申请';
+  $('#cmEmp').textContent  = row['姓名'] + '（' + row['职工号'] + '）';
+  $('#cmClub').textContent = row['社团名称'] + '（' + row['社团编号'] + '）';
+  $('#cmDate').textContent = row['申请日期'] || '—';
+  $('#cmHint').textContent = accept
+    ? '通过后该职工将加入社团名册，系统会自动记录审批人与审批时间，并推送一条"审批结果"通知。'
+    : '拒绝后申请记录仍保留在参加表中（状态=已拒绝），便于统计各社团的申请通过率。';
+
+  const btn = $('#cmSubmit');
+  btn.className = 'btn ' + (accept ? 'btn-success' : 'btn-danger');
+  btn.innerHTML = accept
+    ? '<i class="fa-solid fa-check"></i> 同意加入'
+    : '<i class="fa-solid fa-xmark"></i> 拒绝申请';
+
+  const ta = $('#cmRemark');
+  ta.value = '';
+  ta.placeholder = accept ? '例如：名额充足，欢迎加入' : '例如：本期名额已满，建议下期再报';
+  $('#cmCount').textContent = '0';
+  confirmModal.show();
+}
+
+$('#cmRemark').addEventListener('input', e => {
+  $('#cmCount').textContent = e.target.value.length;
+});
+
+$('#cmSubmit').addEventListener('click', async () => {
+  if (!modalTarget) return;
+  const { row, result } = modalTarget;
+  const btn = $('#cmSubmit');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>提交中…';
+
+  try {
+    await api('/api/approve', {
+      method: 'POST',
+      body: JSON.stringify({
+        职工号: row['职工号'],
+        社团编号: row['社团编号'],
+        结果: result,
+        审批意见: $('#cmRemark').value.trim(),
+        审批人编号: row['负责人编号'] || ''
+      })
+    });
+    confirmModal.hide();
+    showToast('审批成功：' + row['姓名'] + ' 的申请已' + (result === '已确认' ? '通过' : '拒绝'), 'success');
+    // 平滑刷新：重新拉取列表并高亮刚处理的那一行，同时更新看板数字
+    await Promise.all([loadApplications(row['职工号'] + '|' + row['社团编号']), loadDashboard()]);
+  } catch (err) {
+    showToast(err.message, 'error');
+    loadApplications();          // 失败也要同步一次，避免界面停留在过期数据上
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+/* ---------------------------- 8. 数据统计图表 ---------------------------- */
+async function loadStats() {
+  try {
+    const { data } = await api('/api/stats');
+    const stamp = '数据时间 ' + (data.generatedAt || '').slice(5, 16);
+    $('#statsTime1').textContent = stamp;
+    $('#statsTime2').textContent = stamp;
+    drawPie(data.pie);
+    drawBar(data.bar);
+  } catch (err) { showError(err); }
+}
+
+function drawPie(pie) {
+  const has = pie.some(d => d.value > 0);
+  pieChart.setOption({
+    color: ['#0d6efd', '#12b886', '#f76707', '#7048e8', '#22b8cf', '#fab005', '#e64980'],
+    tooltip: { trigger: 'item', formatter: '{b}<br/>已确认 {c} 人（{d}%）' },
+    legend: { bottom: 6, icon: 'circle', itemWidth: 9, itemHeight: 9, textStyle: { fontSize: 12 } },
+    series: [{
+      type: 'pie',
+      radius: ['42%', '68%'],
+      center: ['50%', '46%'],
+      avoidLabelOverlap: true,
+      itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 6 },
+      label: { formatter: '{b}\n{c} 人', fontSize: 12, color: '#475569' },
+      emphasis: { label: { fontWeight: 'bold' }, scaleSize: 6 },
+      data: has ? pie : [{ name: '暂无已确认成员', value: 1 }]
+    }]
+  }, true);
+}
+
+function drawBar(bar) {
+  barChart.setOption({
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: '{b}<br/>举办活动 {c} 场' },
+    grid: { left: 44, right: 20, top: 30, bottom: 46 },
+    xAxis: {
+      type: 'category',
+      data: bar.map(d => d.name),
+      axisTick: { alignWithLabel: true },
+      axisLabel: { interval: 0, rotate: bar.length > 5 ? 22 : 0, fontSize: 11.5, color: '#475569' }
+    },
+    yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { type: 'dashed', color: '#e8edf5' } },
+             axisLabel: { color: '#94a3b8' } },
+    series: [{
+      type: 'bar',
+      data: bar.map(d => d.value),
+      barMaxWidth: 46,
+      itemStyle: {
+        borderRadius: [7, 7, 0, 0],
+        color: new echarts.graphic.LinearGradient(0, 0, 0, 1, [
+          { offset: 0, color: '#4dabf7' }, { offset: 1, color: '#0d6efd' }])
+      },
+      label: { show: true, position: 'top', color: '#0d6efd', fontWeight: 'bold' }
+    }]
+  }, true);
+}
+
+window.addEventListener('resize', () => { pieChart.resize(); barChart.resize(); });
+
+/* ---------------------------- 9. 视图路由 ---------------------------- */
+const VIEW_META = {
+  dashboard: { title: '系统概览', sub: '实时掌握社团、职工与活动的整体运行情况', loader: null },
+  approve:   { title: '入社审批', sub: '社团负责人对职工入社申请进行确认或拒绝', loader: () => loadApplications() },
+  stats:     { title: '数据统计', sub: '各社团成员规模与活动组织情况可视化', loader: () => loadStats() },
+  about:     { title: '关于本系统', sub: '技术栈与设计说明', loader: null }
+};
+
+function switchView(name) {
+  if (!VIEW_META[name]) name = 'dashboard';
+  state.view = name;
+  $$('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + name));
+  $$('.nav-item-link').forEach(a => a.classList.toggle('active', a.dataset.view === name));
+  $('#pageTitle').textContent = VIEW_META[name].title;
+  $('#pageSub').textContent   = VIEW_META[name].sub;
+  location.hash = name;
+  if (window.innerWidth < 992) $('#sidebar').classList.remove('show');
+  // 图表容器在隐藏状态下宽度为 0，切换回来时必须 resize 一次
+  if (name === 'stats') { loadStats(); setTimeout(() => { pieChart.resize(); barChart.resize(); }, 60); }
+  else if (VIEW_META[name].loader) VIEW_META[name].loader();
+}
+
+/* ---------------------------- 10. 事件绑定与初始化 ---------------------------- */
+$('#statusSeg').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-status]');
+  if (!btn) return;
+  $$('#statusSeg button').forEach(b => b.classList.toggle('on', b === btn));
+  state.status = btn.dataset.status;
+  loadApplications();
+});
+
+let searchTimer = null;
+$('#searchInput').addEventListener('input', e => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => {
+    state.keyword = e.target.value.trim();
+    loadApplications();
+  }, 300);                      // 防抖，避免每敲一个字就发一次请求
+});
+
+$('#appRefresh').addEventListener('click', () => { loadApplications(); showToast('列表已刷新', 'info'); });
+$('#noticeRefresh').addEventListener('click', () => { loadNotices(); showToast('通知已刷新', 'info'); });
+$('#globalRefresh').addEventListener('click', async () => {
+  const btn = $('#globalRefresh');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>刷新中';
+  await Promise.all([loadDashboard(), loadNotices()]);
+  if (state.view === 'approve') loadApplications();
+  if (state.view === 'stats') loadStats();
+  btn.disabled = false;
+  btn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i> 刷新数据';
+  showToast('数据已更新至最新', 'success');
+});
+
+$$('[data-goto]').forEach(b => b.addEventListener('click', () => switchView(b.dataset.goto)));
+$$('.nav-item-link[data-view]').forEach(a =>
+  a.addEventListener('click', () => switchView(a.dataset.view)));
+$('#menuBtn').addEventListener('click', () => $('#sidebar').classList.toggle('show'));
+
+/* 悬停暂停自动滚动 */
+$('#noticeScroll').addEventListener('mouseenter', () => (noticePaused = true));
+$('#noticeScroll').addEventListener('mouseleave', () => (noticePaused = false));
+
+/* 顶部日期与时钟 */
+function tickClock() {
+  const n = new Date();
+  const p = x => String(x).padStart(2, '0');
+  $('#todayText').textContent = n.getFullYear() + '-' + p(n.getMonth() + 1) + '-' + p(n.getDate());
+  $('#clockText').textContent = p(n.getHours()) + ':' + p(n.getMinutes()) + ':' + p(n.getSeconds());
+}
+setInterval(tickClock, 1000); tickClock();
+
+/* 启动：先拉看板与通知，再按 URL hash 恢复视图 */
+window.addEventListener('DOMContentLoaded', () => {
+  loadDashboard();
+  loadNotices();
+  switchView((location.hash || '#dashboard').slice(1));
+  setInterval(loadDashboard, 60000);   // 每 60 秒静默刷新一次待审批数量
+});
+</script>
+</body>
+</html>
