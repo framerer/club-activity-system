@@ -63,6 +63,9 @@ CREATE TABLE Employee
                   CONSTRAINT DF_Employee_Hire     DEFAULT (CONVERT(DATE, GETDATE())),
     EEmployStatus   NVARCHAR(10)  NOT NULL
                   CONSTRAINT DF_Employee_Status    DEFAULT (N'在职'),
+    PasswordHash     VARCHAR(255) NULL,                 -- PBKDF2 密码哈希；NULL 表示尚未首次登录
+    MustChangePassword BIT NOT NULL
+                  CONSTRAINT DF_Employee_MustChangePassword DEFAULT (0),
 
     /* 约束定义 */
     CONSTRAINT PK_Employee          PRIMARY KEY (EmpID),
@@ -729,6 +732,50 @@ SELECT  OBJECT_NAME(f.parent_object_id)   AS [子表],
 FROM    sys.foreign_keys f
         INNER JOIN sys.foreign_key_columns ic ON ic.constraint_object_id = f.object_id
 ORDER BY [子表], [外键列];
+GO
+
+/* ===================================================================================
+   第 7 步：Flask 后端适配视图
+   -----------------------------------------------------------------------------------
+   后端统一使用中文业务字段查询；这些视图均为单表视图，支持查询和更新。
+   单独执行本段即可为已有 ClubDB 补齐适配层，不必重跑开头的 DROP DATABASE。
+   =================================================================================== */
+IF OBJECT_ID(N'参加表', N'V') IS NOT NULL DROP VIEW [dbo].[参加表];
+IF OBJECT_ID(N'活动表', N'V') IS NOT NULL DROP VIEW [dbo].[活动表];
+IF OBJECT_ID(N'通知表', N'V') IS NOT NULL DROP VIEW [dbo].[通知表];
+IF OBJECT_ID(N'社团表', N'V') IS NOT NULL DROP VIEW [dbo].[社团表];
+IF OBJECT_ID(N'职工表', N'V') IS NOT NULL DROP VIEW [dbo].[职工表];
+GO
+
+CREATE VIEW [dbo].[职工表] AS
+SELECT EmpID AS [职工号], EName AS [姓名], EDept AS [部门]
+FROM [dbo].[Employee];
+GO
+
+CREATE VIEW [dbo].[社团表] AS
+SELECT ClubID AS [社团编号], ClubName AS [社团名称], LeaderID AS [负责人编号],
+       MaxMembers AS [人数上限], ClubStatus AS [状态]
+FROM [dbo].[Club];
+GO
+
+CREATE VIEW [dbo].[参加表] AS
+SELECT EmpID AS [职工号], ClubID AS [社团编号], JoinDate AS [申请日期],
+       JoinStatus AS [状态], AuditorID AS [审批人编号],
+       AuditTime AS [审批时间], AuditRemark AS [审批意见]
+FROM [dbo].[JoinClub];
+GO
+
+CREATE VIEW [dbo].[活动表] AS
+SELECT ActID AS [活动编号], ActName AS [活动名称], ClubID AS [社团编号],
+       ActTime AS [活动时间]
+FROM [dbo].[Activity];
+GO
+
+CREATE VIEW [dbo].[通知表] AS
+SELECT NoticeID AS [通知编号], NoticeType AS [通知类型], NTitle AS [标题],
+       NContent AS [内容], SenderID AS [发送人编号], SendTime AS [发送时间],
+       ClubID AS [社团编号], ReceiverID AS [接收职工编号], IsRead AS [是否已读]
+FROM [dbo].[Notice];
 GO
 
 /* ===================================================================================

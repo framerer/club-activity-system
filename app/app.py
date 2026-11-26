@@ -3,25 +3,45 @@
 ================================================================================
  职工社团活动管理系统 —— Flask 后端服务（app.py）
 ================================================================================
- 技术栈：Python 3 + Flask + pymssql（SQL Server 2012+）
- 数据表：职工表 / 社团表 / 参加表 / 活动表 / 通知表（中文表名与中文列名）
+ 技术栈：Python 3 + Flask + pymssql / pyodbc（SQL Server 2012+）
+ 数据表：Employee / Club / JoinClub / Activity / JoinActivity / Notice
+
+ 页面：
+   GET  /                    管理后台
+   GET  /portal              兼容旧链接，自动跳转登录页
+   GET  /user                职工端：活动广场 / 社团广场 / 我的社团 / 我的活动 / 个人中心
 
  接口清单：
-   GET  /                    前端单页应用
+   GET  /api/admin/options   发布活动所需社团与职工选项
+   GET  /api/admin/employees 职工列表（GET）/ 新增职工（POST）
+   DELETE /api/admin/employees/<id> 删除无关联数据的职工（仅系统管理员）
+   GET  /api/admin/activities 活动列表与发布（POST）
+   PUT  /api/admin/activities/<id> 更新活动
+   DELETE /api/admin/activities/<id> 删除活动及其报名与关联通知
+   GET  /api/admin/activities/<id>/enrollments 报名名单
    GET  /api/dashboard       看板四个统计卡片
    GET  /api/applications    入社申请列表（?status=待确认|全部&keyword=）
    POST /api/approve         审批（同意 / 拒绝）
    GET  /api/stats           图表数据（饼图 + 柱状图）
    GET  /api/notices         最近通知（?limit=8）
+   GET  /api/user/profile    当前职工资料与角色信息（GET）/ 修改本人资料（PUT）
+   POST /api/user/session    选择职工身份（empId）
+   GET  /api/user/activities 职工活动列表与筛选
+   POST /api/user/enroll     活动报名（actId）
+   GET  /api/user/clubs    社团广场列表与筛选（keyword / type）
+   POST /api/user/clubs/<id>/apply 申请加入社团
+   DELETE /api/user/clubs/<id> 退出社团或撤销申请
+   GET  /api/user/clubs/mine 我的已加入社团
+   GET  /api/user/activities/mine 我的已确认活动报名与签到状态
    GET  /api/health          连通性自检
 
  运行方式：
-   1) 连接 SQL Server（生产 / 答辩演示）
+   1) 连接 SQL Server（Windows 集成认证或账号认证，见 README）
       Windows:  set DB_BACKEND=mssql && set MSSQL_SERVER=127.0.0.1 ^
                 set MSSQL_USER=sa && set MSSQL_PASSWORD=你的密码 && set MSSQL_DB=ClubDB
       Linux/Mac: export DB_BACKEND=mssql MSSQL_SERVER=127.0.0.1 MSSQL_USER=sa \
                  MSSQL_PASSWORD=你的密码 MSSQL_DB=ClubDB
-      pip install flask pymssql
+      pip install flask pymssql pyodbc
       python app.py            ->  http://127.0.0.1:5000
 
    2) 本机暂时没有 SQL Server 时，用内置 SQLite 演示库先看界面效果
@@ -47,9 +67,13 @@
 
 import os
 import datetime
+import hmac
 import logging
+import re
+from functools import wraps
 
-from flask import Flask, g, jsonify, render_template, request
+from flask import Flask, g, jsonify, redirect, render_template, request, session, url_for
+from werkzeug.security import check_password_hash, generate_password_hash
 
 logging.basicConfig(level=logging.INFO,
                     format='%(asctime)s [%(levelname)s] %(message)s')
@@ -70,14 +94,27 @@ MSSQL_CONF = {
     'charset':  os.getenv('MSSQL_CHARSET', 'utf8'),
 }
 
+MSSQL_AUTH = os.getenv('MSSQL_AUTH', 'sql').lower()
+MSSQL_ODBC_DRIVER = os.getenv('MSSQL_ODBC_DRIVER', 'ODBC Driver 18 for SQL Server')
+
 # 页面与接口同源部署时其实不需要 CORS；保留配置只为前后端分离调试方便
 CORS_ORIGINS = [o.strip() for o in os.getenv('CORS_ORIGINS', '*').split(',')]
 
 STATUS_PENDING  = '待确认'
 STATUS_ACCEPTED = '已确认'
 STATUS_REJECTED = '已拒绝'
+CLUB_TYPES = ('体育类', '文艺类', '学术类', '公益类', '其他')
+DEFAULT_EMPLOYEE_PASSWORD = os.getenv('DEFAULT_EMPLOYEE_PASSWORD', '000000')
+ADMIN_EMP_IDS = tuple(
+    value.strip() for value in os.getenv('ADMIN_EMP_IDS', '100001').split(',')
+    if value.strip())
 
 app = Flask(__name__)
+app.secret_key = os.getenv('SECRET_KEY') or os.urandom(32)
+app.config.update(
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE='Lax',
+)
 
 # Flask 2.3 起 JSON_AS_ASCII 被 app.json.ensure_ascii 取代，这里做版本兼容
 try:
@@ -99,14 +136,31 @@ class Conn:
     def __init__(self, backend):
         self.backend = backend
         if backend == 'mssql':
-            import pymssql                 # 延迟导入：演示模式无需安装驱动
-            self.raw = pymssql.connect(
-                server=MSSQL_CONF['server'], user=MSSQL_CONF['user'],
-                password=MSSQL_CONF['password'], database=MSSQL_CONF['database'],
-                port=MSSQL_CONF['port'], charset=MSSQL_CONF['charset'],
-                login_timeout=10, timeout=30, autocommit=False)
+            if MSSQL_AUTH not in ('sql', 'windows'):
+                raise ValueError('不支持的 MSSQL_AUTH：%s（可选 sql / windows）' % MSSQL_AUTH)
+            if MSSQL_AUTH == 'windows':
+                import pyodbc
+                self.driver = 'pyodbc'
+                self.raw = pyodbc.connect(
+                    driver=MSSQL_ODBC_DRIVER,
+                    server=MSSQL_CONF['server'],
+                    database=MSSQL_CONF['database'],
+                    trusted_connection='yes',
+                    encrypt='yes',
+                    trustservercertificate='yes',
+                    autocommit=False,
+                    timeout=10)
+            else:
+                import pymssql
+                self.driver = 'pymssql'
+                self.raw = pymssql.connect(
+                    server=MSSQL_CONF['server'], user=MSSQL_CONF['user'],
+                    password=MSSQL_CONF['password'], database=MSSQL_CONF['database'],
+                    port=MSSQL_CONF['port'], charset=MSSQL_CONF['charset'],
+                    login_timeout=10, timeout=30, autocommit=False)
         elif backend == 'sqlite':
             import sqlite3
+            self.driver = 'sqlite'
             self.raw = sqlite3.connect(SQLITE_PATH, check_same_thread=False)
             self.raw.row_factory = sqlite3.Row
         else:
@@ -116,7 +170,7 @@ class Conn:
     def _sql(self, sql):
         """pymssql 用 %s 占位符。SQL 文本中不出现字面量 %（通配符一律放在参数值里），
         因此这里的替换是安全的。"""
-        return sql.replace('?', '%s') if self.backend == 'mssql' else sql
+        return sql.replace('?', '%s') if self.driver == 'pymssql' else sql
 
     def _limit(self, sql, n):
         """把取前 N 条的语义下推到数据库，而不是整表读进内存再切片。"""
@@ -132,7 +186,8 @@ class Conn:
         cur = self.raw.cursor()
         try:
             cur.execute(self._sql(sql), tuple(params))
-            return [normalize(dict(r)) for r in cur.fetchall()]
+            columns = [column[0] for column in cur.description]
+            return [normalize(dict(zip(columns, row))) for row in cur.fetchall()]
         finally:
             cur.close()
 
@@ -248,44 +303,1231 @@ def safe_int(value, default, lo, hi):
     return max(lo, min(n, hi))
 
 
+def password_hash(password):
+    return generate_password_hash(password, method='pbkdf2:sha256', salt_length=16)
+
+
+def get_auth_user():
+    if 'auth_user' in g:
+        return g.auth_user
+    emp_id = session.get('auth_emp_id')
+    if not emp_id:
+        return None
+    conn = get_db()
+    rows = conn.query(
+        'SELECT EmpID AS [id], EName AS [name], EDept AS [dept], '
+        'EEmployStatus AS [status], PasswordHash AS [passwordHash], '
+        'MustChangePassword AS [mustChangePassword] FROM Employee WHERE EmpID = ?',
+        (emp_id,))
+    if not rows or rows[0]['status'] != '在职':
+        session.pop('auth_emp_id', None)
+        session.pop('auth_role', None)
+        g.auth_user = None
+        return None
+    clubs = conn.query(
+        'SELECT ClubID AS [id], ClubName AS [name] FROM Club '
+        'WHERE LeaderID = ? ORDER BY ClubName', (emp_id,))
+    role = 'admin' if emp_id in ADMIN_EMP_IDS else ('leader' if clubs else 'employee')
+    role_label = {'admin': '系统管理员', 'leader': '社团负责人', 'employee': '职工'}[role]
+    user = dict(rows[0])
+    user.update(role=role, roleLabel=role_label, clubs=clubs,
+                mustChangePassword=bool(rows[0]['mustChangePassword']))
+    session['auth_role'] = role
+    g.auth_user = user
+    return user
+
+
+def login_required(view):
+    @wraps(view)
+    def wrapped(*args, **kwargs):
+        if request.method == 'OPTIONS':
+            return ('', 204)
+        user = get_auth_user()
+        if not user:
+            return jsonify(code=401, message='请先登录'), 401
+        return view(*args, **kwargs)
+    return wrapped
+
+
+def admin_required(admin_only=False):
+    def decorator(view):
+        @wraps(view)
+        def wrapped(*args, **kwargs):
+            if request.method == 'OPTIONS':
+                return ('', 204)
+            user = get_auth_user()
+            if not user:
+                return jsonify(code=401, message='请先登录管理端'), 401
+            if user['role'] == 'employee':
+                return jsonify(code=403, message='当前账号没有管理权限'), 403
+            if admin_only and user['role'] != 'admin':
+                return jsonify(code=403, message='仅系统管理员可以执行该操作'), 403
+            return view(*args, **kwargs)
+        return wrapped
+    return decorator
+
+
+def club_scope(alias='c'):
+    user = get_auth_user()
+    if user['role'] == 'admin':
+        return '', []
+    club_ids = [club['id'] for club in user['clubs']]
+    if not club_ids:
+        return ' AND 1 = 0', []
+    placeholders = ','.join('?' for _ in club_ids)
+    qualifier = f'{alias}.' if alias else ''
+    return f' AND {qualifier}ClubID IN ({placeholders})', club_ids
+
+
+def can_manage_club(club_id):
+    user = get_auth_user()
+    if user['role'] == 'admin':
+        return True
+    return any(club['id'] == club_id for club in user['clubs'])
+
+
 # ------------------------------------------------------------------------------
 # 5. 页面路由
 # ------------------------------------------------------------------------------
+@app.route('/favicon.ico')
+def favicon():
+    return ('', 204)
+
+
 @app.route('/')
 def index():
+    user = get_auth_user()
+    if not user:
+        return redirect(url_for('login_page', next='/'))
+    if user['role'] == 'employee':
+        return redirect(url_for('user_index'))
     return render_template('index.html', backend=DB_BACKEND)
+
+
+@app.route('/login')
+def login_page():
+    return render_template('login.html', backend=DB_BACKEND,
+                           change_mode=False, default_password=DEFAULT_EMPLOYEE_PASSWORD)
+
+
+@app.route('/change-password')
+@login_required
+def change_password_page():
+    return render_template('login.html', backend=DB_BACKEND,
+                           change_mode=True, default_password=DEFAULT_EMPLOYEE_PASSWORD)
+
+
+@app.route('/user')
+def user_index():
+    user = get_auth_user()
+    if not user:
+        return redirect(url_for('login_page', next='/user'))
+    return render_template('user.html', backend=DB_BACKEND)
+
+
+@app.route('/api/auth/login', methods=['POST'])
+def api_auth_login():
+    body = request.get_json(silent=True) or {}
+    emp_id = str(body.get('empId') or '').strip()
+    password = str(body.get('password') or '')
+    mode = str(body.get('mode') or 'employee').strip()
+    if not re.fullmatch(r'\d{6}', emp_id):
+        return jsonify(code=400, message='请输入 6 位数字职工号'), 400
+    if not password or len(password) > 128:
+        return jsonify(code=400, message='请输入登录密码'), 400
+    if mode not in ('employee', 'admin'):
+        return jsonify(code=400, message='请选择登录入口'), 400
+
+    conn = get_db()
+    try:
+        rows = conn.query(
+            'SELECT EmpID AS [id], EName AS [name], EDept AS [dept], '
+            'EEmployStatus AS [status], PasswordHash AS [passwordHash], '
+            'MustChangePassword AS [mustChangePassword] FROM Employee WHERE EmpID = ?',
+            (emp_id,))
+        if not rows or rows[0]['status'] != '在职':
+            return jsonify(code=401, message='职工号或密码不正确'), 401
+        employee = rows[0]
+        stored_hash = employee['passwordHash']
+        if stored_hash:
+            valid = check_password_hash(stored_hash, password)
+        else:
+            valid = hmac.compare_digest(password, DEFAULT_EMPLOYEE_PASSWORD)
+        if not valid:
+            return jsonify(code=401, message='职工号或密码不正确'), 401
+
+        clubs = conn.query(
+            'SELECT ClubID AS [id], ClubName AS [name] FROM Club '
+            'WHERE LeaderID = ? ORDER BY ClubName', (emp_id,))
+        role = 'admin' if emp_id in ADMIN_EMP_IDS else ('leader' if clubs else 'employee')
+        if mode == 'admin' and role == 'employee':
+            return jsonify(code=403, message='该账号不是社团负责人或系统管理员'), 403
+        if not stored_hash:
+            conn.execute('UPDATE Employee SET PasswordHash = ?, MustChangePassword = 0 WHERE EmpID = ?',
+                         (password_hash(DEFAULT_EMPLOYEE_PASSWORD), emp_id))
+            conn.commit()
+        session.clear()
+        session['auth_emp_id'] = emp_id
+        session['auth_role'] = role
+        session['emp_id'] = emp_id
+        role_label = {'admin': '系统管理员', 'leader': '社团负责人', 'employee': '职工'}[role]
+        target = url_for('user_index') if mode == 'employee' else url_for('index')
+        return jsonify(code=0, message='登录成功', data={
+            'id': emp_id, 'name': employee['name'], 'role': role,
+            'roleLabel': role_label, 'clubs': clubs,
+            'mustChangePassword': False,
+            'redirect': target})
+    except Exception as exc:
+        conn.rollback()
+        log.exception('登录失败')
+        return jsonify(code=500, message='登录失败：%s' % exc), 500
+
+
+@app.route('/api/auth/me', methods=['GET'])
+@login_required
+def api_auth_me():
+    user = get_auth_user()
+    return jsonify(code=0, data={
+        'id': user['id'], 'name': user['name'], 'dept': user['dept'],
+        'role': user['role'], 'roleLabel': user['roleLabel'], 'clubs': user['clubs'],
+        'mustChangePassword': user['mustChangePassword']})
+
+
+@app.route('/api/auth/logout', methods=['POST'])
+def api_auth_logout():
+    session.clear()
+    return jsonify(code=0, message='已退出登录')
+
+
+@app.route('/api/auth/change-password', methods=['POST'])
+@login_required
+def api_auth_change_password():
+    body = request.get_json(silent=True) or {}
+    current_password = str(body.get('currentPassword') or '')
+    new_password = str(body.get('newPassword') or '')
+    confirm_password = str(body.get('confirmPassword') or '')
+    if not current_password or len(current_password) > 128:
+        return jsonify(code=400, message='请输入当前密码'), 400
+    if len(new_password) < 8 or len(new_password) > 64:
+        return jsonify(code=400, message='新密码长度必须为 8—64 位'), 400
+    if new_password != confirm_password:
+        return jsonify(code=400, message='两次输入的新密码不一致'), 400
+    if new_password == DEFAULT_EMPLOYEE_PASSWORD:
+        return jsonify(code=400, message='新密码不能与默认密码相同'), 400
+
+    user = get_auth_user()
+    stored_hash = user['passwordHash']
+    valid = check_password_hash(stored_hash, current_password) if stored_hash else (
+        hmac.compare_digest(current_password, DEFAULT_EMPLOYEE_PASSWORD))
+    if not valid:
+        return jsonify(code=400, message='当前密码不正确'), 400
+    conn = get_db()
+    try:
+        conn.execute('UPDATE Employee SET PasswordHash = ?, MustChangePassword = 0 WHERE EmpID = ?',
+                     (password_hash(new_password), user['id']))
+        conn.commit()
+        user['passwordHash'] = None
+        user['mustChangePassword'] = False
+        target = url_for('user_index') if user['role'] == 'employee' else url_for('index')
+        return jsonify(code=0, message='密码修改成功', data={'redirect': target})
+    except Exception as exc:
+        conn.rollback()
+        log.exception('修改密码失败')
+        return jsonify(code=500, message='密码修改失败：%s' % exc), 500
 
 
 # ------------------------------------------------------------------------------
 # 6. REST API
 # ------------------------------------------------------------------------------
-@app.route('/api/dashboard', methods=['GET'])
-def api_dashboard():
-    """看板顶部四个统计卡片：累计社团数 / 总职工数 / 待审批人数 / 本月活动场次。"""
-    m_start, m_end = month_range()
+@app.route('/api/user/profile', methods=['GET', 'PUT'])
+@login_required
+def api_user_profile():
+    user = get_auth_user()
+    conn = get_db()
+
+    def read_profile():
+        rows = conn.query(
+            'SELECT EmpID AS [id], EName AS [name], EGender AS [gender], '
+            '       EBirthDate AS [birthDate], EDept AS [dept], EPhone AS [phone], '
+            '       EEmail AS [email], HireDate AS [hireDate], '
+            '       EEmployStatus AS [status] FROM Employee WHERE EmpID = ?', (user['id'],))
+        profile = rows[0]
+        birth = datetime.date.fromisoformat(str(profile['birthDate'])[:10])
+        today = datetime.date.today()
+        profile['age'] = today.year - birth.year - ((today.month, today.day) < (birth.month, birth.day))
+        return profile
+
+    if request.method == 'GET':
+        try:
+            return jsonify(code=0, data={
+                'current': read_profile(),
+                'auth': {'role': user['role'], 'roleLabel': user['roleLabel'], 'clubs': user['clubs']}})
+        except Exception:
+            log.exception('user profile 查询失败')
+            return jsonify(code=500, message='个人资料读取失败'), 500
+
+    body = request.get_json(silent=True) or {}
+    name = str(body.get('name') or '').strip()
+    gender = str(body.get('gender') or '').strip()
+    phone = str(body.get('phone') or '').strip()
+    email = str(body.get('email') or '').strip()
+    if not name or len(name) > 20:
+        return jsonify(code=400, message='请输入 1—20 个字的姓名'), 400
+    if gender not in ('男', '女'):
+        return jsonify(code=400, message='请选择性别'), 400
+    if len(phone) > 20:
+        return jsonify(code=400, message='联系电话不能超过 20 个字符'), 400
+    if len(email) > 50 or (email and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email)):
+        return jsonify(code=400, message='请输入有效邮箱（不超过 50 个字符）'), 400
+    try:
+        birth_date = datetime.date.fromisoformat(str(body.get('birthDate') or ''))
+    except (TypeError, ValueError):
+        return jsonify(code=400, message='请选择有效出生日期'), 400
+    today = datetime.date.today()
+    try:
+        adult_date = today.replace(year=today.year - 18)
+    except ValueError:
+        adult_date = today.replace(year=today.year - 18, day=28)
+    if birth_date > adult_date:
+        return jsonify(code=400, message='职工必须年满 18 周岁'), 400
+
+    try:
+        if email and conn.query(
+                'SELECT EmpID AS [id] FROM Employee WHERE EmpID <> ? AND LOWER(EEmail) = LOWER(?)',
+                (user['id'], email)):
+            conn.rollback()
+            return jsonify(code=409, message='邮箱已被其他职工使用'), 409
+        conn.execute(
+            'UPDATE Employee SET EName = ?, EGender = ?, EBirthDate = ?, '
+            'EPhone = ?, EEmail = ? WHERE EmpID = ?',
+            (name, gender, birth_date, phone or None, email or None, user['id']))
+        profile = read_profile()
+        conn.commit()
+        user['name'] = profile['name']
+        user['dept'] = profile['dept']
+        return jsonify(code=0, message='个人资料已保存', data={
+            'current': profile,
+            'auth': {'role': user['role'], 'roleLabel': user['roleLabel'], 'clubs': user['clubs']}})
+    except Exception:
+        conn.rollback()
+        log.exception('user profile 更新失败')
+        return jsonify(code=500, message='个人资料保存失败，请稍后重试'), 500
+
+
+@app.route('/api/user/activities', methods=['GET'])
+@login_required
+def api_user_activities():
+    view = request.args.get('view', 'open')
+    if view not in ('open', 'all', 'ended'):
+        view = 'open'
+    keyword = (request.args.get('keyword') or '').strip()[:50]
+    club_type = (request.args.get('type') or '').strip()[:10]
+    if club_type not in CLUB_TYPES:
+        club_type = ''
+
+    now = datetime.datetime.now()
+    conditions = []
+    params = [STATUS_ACCEPTED]
+    if view == 'open':
+        conditions.append('a.ActStatus = ?')
+        params.append('报名中')
+        conditions.append('(a.EnrollDeadline IS NULL OR a.EnrollDeadline > ?)')
+        params.append(now)
+    elif view == 'ended':
+        conditions.append('a.ActStatus = ?')
+        params.append('已结束')
+    if keyword:
+        conditions.append('(a.ActName LIKE ? OR c.ClubName LIKE ? OR a.ActPlace LIKE ?)')
+        pattern = f'%{keyword}%'
+        params.extend([pattern, pattern, pattern])
+    if club_type:
+        conditions.append('c.ClubType = ?')
+        params.append(club_type)
+
+    where_sql = ' WHERE ' + ' AND '.join(conditions) if conditions else ''
+    sql = (
+        "SELECT a.ActID AS [id], a.ActName AS [name], a.ActTime AS [time], "
+        "       a.ActPlace AS [place], a.EnrollDeadline AS [deadline], "
+        "       a.MaxNum AS [capacity], a.ActStatus AS [status], a.ActDesc AS [description], "
+        "       c.ClubName AS [club], c.ClubType AS [type], "
+        "       (SELECT COUNT(*) FROM JoinActivity ja "
+        "         WHERE ja.ActID = a.ActID AND ja.JAStatus = ?) AS [enrolled] "
+        "FROM Activity a INNER JOIN Club c ON c.ClubID = a.ClubID"
+        + where_sql +
+        " ORDER BY CASE WHEN a.ActTime >= ? THEN 0 ELSE 1 END, a.ActTime ASC")
+    params.append(now)
+
     conn = get_db()
     try:
-        clubs     = conn.query("SELECT COUNT(*) AS [值] FROM [社团表]")[0]['值']
-        employees = conn.query("SELECT COUNT(*) AS [值] FROM [职工表]")[0]['值']
-        pending   = conn.query(
-            "SELECT COUNT(*) AS [值] FROM [参加表] WHERE [状态] = ?",
-            (STATUS_PENDING,))[0]['值']
-        acts      = conn.query(
-            "SELECT COUNT(*) AS [值] FROM [活动表] WHERE [活动时间] >= ? AND [活动时间] < ?",
-            (m_start, m_end))[0]['值']
+        rows = conn.query(sql, params)
+        enrollment_map = {}
+        emp_id = session.get('emp_id')
+        if emp_id:
+            enrollments = conn.query(
+                "SELECT ActID AS [id], JAStatus AS [status] FROM JoinActivity WHERE EmpID = ?",
+                (emp_id,))
+            enrollment_map = {row['id']: row['status'] for row in enrollments}
+
+        for row in rows:
+            deadline = datetime.datetime.fromisoformat(row['deadline']) if row['deadline'] else None
+            my_status = enrollment_map.get(row['id'])
+            if my_status in (STATUS_PENDING, STATUS_ACCEPTED):
+                signup_state = 'enrolled'
+            elif row['status'] != '报名中':
+                signup_state = row['status']
+            elif deadline and deadline <= now:
+                signup_state = 'closed'
+            elif row['capacity'] is not None and row['enrolled'] >= row['capacity']:
+                signup_state = 'full'
+            else:
+                signup_state = 'open'
+            row['myStatus'] = my_status
+            row['signupState'] = signup_state
+            row['canEnroll'] = signup_state == 'open'
+            row['remaining'] = (max(0, row['capacity'] - row['enrolled'])
+                                if row['capacity'] is not None else None)
+        return jsonify(code=0, data=rows)
+    except Exception as exc:
+        log.exception('user activities 查询失败')
+        return jsonify(code=500, message='活动读取失败：%s' % exc), 500
+
+
+@app.route('/api/user/clubs', methods=['GET'])
+@login_required
+def api_user_clubs():
+    keyword = (request.args.get('keyword') or '').strip()[:50]
+    club_type = (request.args.get('type') or '').strip()[:10]
+    if club_type not in CLUB_TYPES:
+        club_type = ''
+    conditions = ['c.ClubStatus = ?']
+    params = ['正常']
+    if keyword:
+        conditions.append('(c.ClubName LIKE ? OR c.ClubPlace LIKE ? OR c.ClubDesc LIKE ?)')
+        pattern = '%' + keyword + '%'
+        params.extend([pattern, pattern, pattern])
+    if club_type:
+        conditions.append('c.ClubType = ?')
+        params.append(club_type)
+
+    emp_id = session.get('emp_id')
+    conn = get_db()
+    try:
+        rows = conn.query(
+            "SELECT c.ClubID AS [id], c.ClubName AS [name], c.ClubType AS [type], "
+            "       c.LeaderID AS [leaderId], e.EName AS [leader], c.ClubPlace AS [place], "
+            "       c.FoundDate AS [founded], c.MaxMembers AS [capacity], c.ClubDesc AS [description], "
+            "       (SELECT COUNT(*) FROM JoinClub j WHERE j.ClubID = c.ClubID AND j.JoinStatus = ?) AS [memberCount], "
+            "       (SELECT j2.JoinStatus FROM JoinClub j2 WHERE j2.ClubID = c.ClubID AND j2.EmpID = ?) AS [membership] "
+            "FROM Club c INNER JOIN Employee e ON e.EmpID = c.LeaderID "
+            "WHERE " + ' AND '.join(conditions) + ' ORDER BY c.ClubName',
+            [STATUS_ACCEPTED, emp_id or ''] + params)
+        for row in rows:
+            row['isLeader'] = row['leaderId'] == emp_id
+        return jsonify(code=0, data=rows)
+    except Exception as exc:
+        log.exception('user clubs 查询失败')
+        return jsonify(code=500, message='社团读取失败：%s' % exc), 500
+
+
+@app.route('/api/user/clubs/mine', methods=['GET'])
+@login_required
+def api_user_clubs_mine():
+    emp_id = session.get('emp_id')
+    if not emp_id:
+        return jsonify(code=401, message='请先选择职工身份'), 401
+    conn = get_db()
+    try:
+        rows = conn.query(
+            "SELECT c.ClubID AS [id], c.ClubName AS [name], c.ClubType AS [type], "
+            "       c.LeaderID AS [leaderId], e.EName AS [leader], c.ClubPlace AS [place], "
+            "       c.FoundDate AS [founded], c.MaxMembers AS [capacity], c.ClubDesc AS [description], "
+            "       c.ClubStatus AS [clubStatus], j.JoinDate AS [joinDate], j.AuditTime AS [joinedAt], "
+            "       (SELECT COUNT(*) FROM JoinClub j2 WHERE j2.ClubID = c.ClubID AND j2.JoinStatus = ?) AS [memberCount] "
+            "FROM JoinClub j INNER JOIN Club c ON c.ClubID = j.ClubID "
+            "INNER JOIN Employee e ON e.EmpID = c.LeaderID "
+            "WHERE j.EmpID = ? AND j.JoinStatus = ? ORDER BY j.JoinDate DESC",
+            (STATUS_ACCEPTED, emp_id, STATUS_ACCEPTED))
+        for row in rows:
+            row['membership'] = STATUS_ACCEPTED
+            row['isLeader'] = row['leaderId'] == emp_id
+        return jsonify(code=0, data=rows)
+    except Exception as exc:
+        log.exception('user clubs mine 查询失败')
+        return jsonify(code=500, message='我的社团读取失败：%s' % exc), 500
+
+
+@app.route('/api/user/clubs/<club_id>/apply', methods=['POST'])
+@login_required
+def api_user_club_apply(club_id):
+    emp_id = session.get('emp_id')
+    if not emp_id:
+        return jsonify(code=401, message='请先选择职工身份'), 401
+    club_id = str(club_id or '').strip()
+    if not club_id or len(club_id) > 20:
+        return jsonify(code=400, message='社团编号格式不正确'), 400
+
+    now = datetime.datetime.now()
+    conn = get_db()
+    try:
+        locked = conn.execute('UPDATE Club SET ClubName = ClubName WHERE ClubID = ?', (club_id,))
+        if locked == 0:
+            conn.rollback()
+            return jsonify(code=404, message='社团不存在'), 404
+        employee = conn.query(
+            'SELECT EmpID AS [id], EEmployStatus AS [status] FROM Employee WHERE EmpID = ?',
+            (emp_id,))
+        if not employee:
+            conn.rollback()
+            session.pop('emp_id', None)
+            return jsonify(code=401, message='当前职工身份已失效，请重新选择'), 401
+        if employee[0]['status'] == '离职':
+            conn.rollback()
+            return jsonify(code=403, message='离职职工不能申请加入社团'), 403
+        club = conn.query(
+            'SELECT ClubID AS [id], LeaderID AS [leaderId], ClubStatus AS [status], '
+            'MaxMembers AS [capacity] FROM Club WHERE ClubID = ?', (club_id,))[0]
+        if club['status'] != '正常':
+            conn.rollback()
+            return jsonify(code=409, message='该社团已解散，不能申请加入'), 409
+        if club['leaderId'] == emp_id:
+            conn.rollback()
+            return jsonify(code=409, message='你是本社团负责人，无需申请加入'), 409
+
+        existing = conn.query(
+            'SELECT JoinStatus AS [status] FROM JoinClub WHERE EmpID = ? AND ClubID = ?',
+            (emp_id, club_id))
+        if existing and existing[0]['status'] in (STATUS_PENDING, STATUS_ACCEPTED):
+            conn.rollback()
+            return jsonify(code=409, message='你已经申请或加入该社团'), 409
+        enrolled = conn.query(
+            'SELECT COUNT(*) AS [value] FROM JoinClub WHERE ClubID = ? AND JoinStatus = ?',
+            (club_id, STATUS_ACCEPTED))[0]['value']
+        if enrolled >= club['capacity']:
+            conn.rollback()
+            return jsonify(code=409, message='社团名额已满'), 409
+
+        if existing:
+            conn.execute(
+                'UPDATE JoinClub SET JoinDate = ?, JoinStatus = ?, AuditorID = NULL, '
+                'AuditTime = NULL, AuditRemark = NULL WHERE EmpID = ? AND ClubID = ?',
+                (now, STATUS_PENDING, emp_id, club_id))
+        else:
+            conn.execute(
+                'INSERT INTO JoinClub (EmpID, ClubID, JoinDate, JoinStatus) VALUES (?, ?, ?, ?)',
+                (emp_id, club_id, now, STATUS_PENDING))
+        conn.commit()
+        return jsonify(code=0, message='申请已提交，等待管理员审批', data={'status': STATUS_PENDING})
+    except Exception as exc:
+        conn.rollback()
+        log.exception('user club apply 失败')
+        return jsonify(code=500, message='申请失败：%s' % exc), 500
+
+
+@app.route('/api/user/clubs/<club_id>', methods=['DELETE'])
+@login_required
+def api_user_club_leave(club_id):
+    emp_id = session.get('emp_id')
+    if not emp_id:
+        return jsonify(code=401, message='请先选择职工身份'), 401
+    club_id = str(club_id or '').strip()
+    if not club_id or len(club_id) > 20:
+        return jsonify(code=400, message='社团编号格式不正确'), 400
+
+    conn = get_db()
+    try:
+        locked = conn.execute('UPDATE Club SET ClubName = ClubName WHERE ClubID = ?', (club_id,))
+        if locked == 0:
+            conn.rollback()
+            return jsonify(code=404, message='社团不存在'), 404
+        existing = conn.query(
+            'SELECT JoinStatus AS [status] FROM JoinClub WHERE EmpID = ? AND ClubID = ?',
+            (emp_id, club_id))
+        if not existing:
+            conn.rollback()
+            return jsonify(code=404, message='你没有该社团的申请或成员记录'), 404
+        club = conn.query('SELECT LeaderID AS [leaderId] FROM Club WHERE ClubID = ?', (club_id,))[0]
+        if club['leaderId'] == emp_id:
+            conn.rollback()
+            return jsonify(code=409, message='社团负责人不能退出自己的社团'), 409
+        conn.execute('DELETE FROM JoinClub WHERE EmpID = ? AND ClubID = ?', (emp_id, club_id))
+        conn.commit()
+        message = '已退出社团' if existing[0]['status'] == STATUS_ACCEPTED else '已撤销申请'
+        return jsonify(code=0, message=message)
+    except Exception as exc:
+        conn.rollback()
+        log.exception('user club leave 失败')
+        return jsonify(code=500, message='操作失败：%s' % exc), 500
+
+
+@app.route('/api/user/activities/mine', methods=['GET'])
+@login_required
+def api_user_activities_mine():
+    emp_id = session.get('emp_id')
+    if not emp_id:
+        return jsonify(code=401, message='请先选择职工身份'), 401
+    now = datetime.datetime.now()
+    conn = get_db()
+    try:
+        rows = conn.query(
+            "SELECT a.ActID AS [id], a.ActName AS [name], a.ActTime AS [time], "
+            "       a.ActPlace AS [place], a.ActStatus AS [status], a.ActDesc AS [description], "
+            "       c.ClubName AS [club], c.ClubType AS [type], "
+            "       j.EnrollTime AS [enrollTime], j.JAStatus AS [enrollStatus], "
+            "       j.AttendStatus AS [attendStatus], j.CheckinTime AS [checkinTime] "
+            "FROM JoinActivity j INNER JOIN Activity a ON a.ActID = j.ActID "
+            "INNER JOIN Club c ON c.ClubID = a.ClubID "
+            "WHERE j.EmpID = ? AND j.JAStatus = ? "
+            "ORDER BY CASE WHEN a.ActTime >= ? THEN 0 ELSE 1 END, a.ActTime ASC",
+            (emp_id, STATUS_ACCEPTED, now))
+        return jsonify(code=0, data=rows)
+    except Exception as exc:
+        log.exception('user activities mine 查询失败')
+        return jsonify(code=500, message='我的活动读取失败：%s' % exc), 500
+
+
+@app.route('/api/user/enroll', methods=['POST'])
+@login_required
+def api_user_enroll():
+    emp_id = session.get('emp_id')
+    if not emp_id:
+        return jsonify(code=401, message='请先选择职工身份'), 401
+    body = request.get_json(silent=True) or {}
+    act_id = str(body.get('actId') or '').strip()
+    if not act_id:
+        return jsonify(code=400, message='缺少活动编号'), 400
+    if len(act_id) > 20:
+        return jsonify(code=400, message='活动编号格式不正确'), 400
+
+    now = datetime.datetime.now()
+    conn = get_db()
+    try:
+        locked = conn.execute('UPDATE Activity SET ActName = ActName WHERE ActID = ?', (act_id,))
+        if locked == 0:
+            conn.rollback()
+            return jsonify(code=404, message='活动不存在'), 404
+
+        rows = conn.query(
+            "SELECT ActID AS [id], ActStatus AS [status], EnrollDeadline AS [deadline], "
+            "       MaxNum AS [capacity] FROM Activity WHERE ActID = ?", (act_id,))
+        activity = rows[0]
+        deadline = datetime.datetime.fromisoformat(activity['deadline']) if activity['deadline'] else None
+        if activity['status'] != '报名中':
+            conn.rollback()
+            return jsonify(code=409, message='该活动当前不在报名中'), 409
+        if deadline and deadline <= now:
+            conn.rollback()
+            return jsonify(code=409, message='报名已截止'), 409
+
+        existing = conn.query(
+            "SELECT JAStatus AS [status], AttendStatus AS [attend] "
+            "FROM JoinActivity WHERE EmpID = ? AND ActID = ?", (emp_id, act_id))
+        if existing:
+            if existing[0]['status'] in (STATUS_PENDING, STATUS_ACCEPTED):
+                conn.rollback()
+                return jsonify(code=409, message='你已经报名过该活动'), 409
+            if existing[0]['attend'] == '已签到':
+                conn.rollback()
+                return jsonify(code=409, message='该活动已签到，不能重复报名'), 409
+
+        enrolled = conn.query(
+            "SELECT COUNT(*) AS [value] FROM JoinActivity "
+            "WHERE ActID = ? AND JAStatus = ?", (act_id, STATUS_ACCEPTED))[0]['value']
+        if activity['capacity'] is not None and enrolled >= activity['capacity']:
+            conn.rollback()
+            return jsonify(code=400, message='报名名额已满'), 400
+
+        if existing:
+            conn.execute(
+                "UPDATE JoinActivity SET EnrollTime = ?, JAStatus = ?, "
+                "AttendStatus = ?, CheckinTime = NULL WHERE EmpID = ? AND ActID = ?",
+                (now, STATUS_ACCEPTED, '未签到', emp_id, act_id))
+        else:
+            conn.execute(
+                "INSERT INTO JoinActivity (EmpID, ActID, EnrollTime, JAStatus, AttendStatus) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (emp_id, act_id, now, STATUS_ACCEPTED, '未签到'))
+
+        enrolled = conn.query(
+            "SELECT COUNT(*) AS [value] FROM JoinActivity "
+            "WHERE ActID = ? AND JAStatus = ?", (act_id, STATUS_ACCEPTED))[0]['value']
+        conn.commit()
+        return jsonify(code=0, message='报名成功', data={
+            'actId': act_id, 'status': STATUS_ACCEPTED, 'enrolled': enrolled})
+    except Exception as exc:
+        conn.rollback()
+        log.exception('user enroll 失败')
+        return jsonify(code=500, message='报名失败：%s' % exc), 500
+
+
+@app.route('/portal')
+def portal():
+    return redirect(url_for('login_page'))
+
+
+ACTIVITY_STATUSES = ('报名中', '进行中', '已结束', '已取消')
+
+
+def parse_datetime(value, field):
+    if not value:
+        return None
+    try:
+        return datetime.datetime.fromisoformat(str(value).strip().replace('T', ' '))
+    except ValueError:
+        raise ValueError('%s格式不正确' % field)
+
+
+def activity_payload(body):
+    name = str(body.get('name') or '').strip()
+    club_id = str(body.get('clubId') or '').strip()
+    place = str(body.get('place') or '').strip()
+    description = str(body.get('description') or '').strip()
+    leader_id = str(body.get('leaderId') or '').strip() or None
+    status = str(body.get('status') or '报名中').strip()
+    if not name or len(name) > 50:
+        raise ValueError('活动名称不能为空且不能超过 50 字')
+    if not club_id or len(club_id) > 20:
+        raise ValueError('请选择主办社团')
+    if len(place) > 50 or len(description) > 200:
+        raise ValueError('地点不能超过 50 字，说明不能超过 200 字')
+    if leader_id and len(leader_id) > 20:
+        raise ValueError('负责人编号格式不正确')
+    if status not in ACTIVITY_STATUSES:
+        raise ValueError('活动状态不正确')
+    act_time = parse_datetime(body.get('time'), '活动时间')
+    if act_time is None:
+        raise ValueError('请选择活动时间')
+    deadline = parse_datetime(body.get('deadline'), '报名截止时间')
+    if deadline and deadline > act_time:
+        raise ValueError('报名截止时间不能晚于活动开始时间')
+    raw_capacity = body.get('capacity')
+    if raw_capacity in (None, ''):
+        capacity = None
+    else:
+        try:
+            capacity = int(raw_capacity)
+        except (TypeError, ValueError):
+            raise ValueError('人数上限必须是整数')
+        if capacity <= 0:
+            raise ValueError('人数上限必须大于 0')
+    return {
+        'name': name, 'clubId': club_id, 'leaderId': leader_id,
+        'place': place or None, 'time': act_time, 'deadline': deadline,
+        'capacity': capacity, 'status': status, 'description': description or None,
+    }
+
+
+def next_activity_id(conn):
+    rows = conn.query('SELECT ActID AS [id] FROM Activity')
+    numbers = []
+    for row in rows:
+        value = str(row['id'] or '')
+        if len(value) == 6 and value.startswith('A') and value[1:].isdigit():
+            numbers.append(int(value[1:]))
+    number = max(numbers, default=0) + 1
+    if number > 99999:
+        raise ValueError('活动编号已用尽')
+    return 'A%05d' % number
+
+
+def publish_activity_notice(conn, act_id, club_id, leader_id, name):
+    title = ('活动报名已开放：' + name)[:50]
+    conn.execute(
+        "INSERT INTO Notice (NoticeType, NTitle, NContent, SenderID, SendTime, ActID, ClubID, ReceiverID, IsRead) "
+        "SELECT ?, ?, ?, COALESCE(?, c.LeaderID), ?, ?, ?, NULL, 0 "
+        "FROM Club c WHERE c.ClubID = ? AND NOT EXISTS ("
+        "SELECT 1 FROM Notice n WHERE n.ActID = ? AND n.NoticeType = ? "
+        "AND n.NTitle LIKE ?)",
+        ('活动通知', title, '活动报名已开放，请及时查看活动详情并报名。',
+         leader_id, datetime.datetime.now(), act_id, club_id, club_id, act_id,
+         '活动通知', '活动报名已开放：%'))
+
+
+@app.route('/api/admin/options', methods=['GET'])
+@admin_required()
+def api_admin_options():
+    conn = get_db()
+    try:
+        scope_sql, scope_params = club_scope('')
+        clubs = conn.query(
+            'SELECT ClubID AS [id], ClubName AS [name], ClubType AS [type], '
+            'LeaderID AS [leaderId] FROM Club WHERE ClubStatus = ?'
+            + scope_sql + ' ORDER BY ClubName', ['正常'] + scope_params)
+        employees = conn.query(
+            'SELECT EmpID AS [id], EName AS [name], EDept AS [dept] '
+            "FROM Employee WHERE EEmployStatus = '在职' ORDER BY EDept, EName")
+        return jsonify(code=0, data={'clubs': clubs, 'employees': employees})
+    except Exception as exc:
+        log.exception('admin options 查询失败')
+        return jsonify(code=500, message='基础数据读取失败：%s' % exc), 500
+
+
+@app.route('/api/admin/employees', methods=['GET', 'POST'])
+@admin_required(admin_only=True)
+def api_admin_employees():
+    conn = get_db()
+    if request.method == 'GET':
+        keyword = (request.args.get('keyword') or '').strip()[:30]
+        status = (request.args.get('status') or '全部').strip()
+        if status not in ('全部', '在职', '离职'):
+            status = '全部'
+        conditions = []
+        params = []
+        if keyword:
+            conditions.append('(EmpID LIKE ? OR EName LIKE ? OR EDept LIKE ? OR EPhone LIKE ?)')
+            pattern = '%' + keyword + '%'
+            params.extend([pattern] * 4)
+        if status != '全部':
+            conditions.append('EEmployStatus = ?')
+            params.append(status)
+        where_sql = ' WHERE ' + ' AND '.join(conditions) if conditions else ''
+        try:
+            rows = conn.query(
+                'SELECT EmpID AS [id], EName AS [name], EGender AS [gender], '
+                'EBirthDate AS [birthDate], EDept AS [dept], EPhone AS [phone], '
+                'EEmail AS [email], HireDate AS [hireDate], EEmployStatus AS [status] '
+                'FROM Employee' + where_sql + ' ORDER BY EDept, EName, EmpID', params)
+            today = datetime.date.today()
+            for row in rows:
+                birth = datetime.date.fromisoformat(str(row['birthDate'])[:10])
+                row['age'] = today.year - birth.year - (
+                    (today.month, today.day) < (birth.month, birth.day))
+            return jsonify(code=0, data=rows)
+        except Exception as exc:
+            log.exception('admin employees 查询失败')
+            return jsonify(code=500, message='职工读取失败：%s' % exc), 500
+
+    body = request.get_json(silent=True) or {}
+    emp_id = str(body.get('empId') or '').strip()
+    name = str(body.get('name') or '').strip()
+    gender = str(body.get('gender') or '').strip()
+    dept = str(body.get('dept') or '').strip()
+    phone = str(body.get('phone') or '').strip()
+    email = str(body.get('email') or '').strip()
+    status = str(body.get('status') or '在职').strip()
+    if not re.fullmatch(r'\d{6}', emp_id):
+        return jsonify(code=400, message='职工号必须为 6 位数字'), 400
+    if not name or len(name) > 20:
+        return jsonify(code=400, message='请输入 1—20 个字的职工姓名'), 400
+    if gender not in ('男', '女'):
+        return jsonify(code=400, message='请选择性别'), 400
+    if len(dept) > 30 or len(phone) > 20:
+        return jsonify(code=400, message='部门或联系电话长度超限'), 400
+    if len(email) > 50 or (email and not re.fullmatch(r'[^@\s]+@[^@\s]+\.[^@\s]+', email)):
+        return jsonify(code=400, message='请输入有效邮箱（不超过 50 个字符）'), 400
+    if status not in ('在职', '离职'):
+        return jsonify(code=400, message='请选择在职状态'), 400
+    try:
+        birth_date = datetime.date.fromisoformat(str(body.get('birthDate') or ''))
+    except ValueError:
+        return jsonify(code=400, message='请选择有效出生日期'), 400
+    today = datetime.date.today()
+    try:
+        adult_date = today.replace(year=today.year - 18)
+    except ValueError:
+        adult_date = today.replace(year=today.year - 18, day=28)
+    if birth_date > adult_date:
+        return jsonify(code=400, message='职工必须年满 18 周岁'), 400
+    try:
+        hire_date = (datetime.date.fromisoformat(str(body['hireDate']))
+                     if body.get('hireDate') else None)
+    except ValueError:
+        return jsonify(code=400, message='请选择有效入职日期'), 400
+    if hire_date and hire_date > today:
+        return jsonify(code=400, message='入职日期不能晚于今天'), 400
+
+    try:
+        if conn.query('SELECT EmpID AS [id] FROM Employee WHERE EmpID = ?', (emp_id,)):
+            conn.rollback()
+            return jsonify(code=409, message='职工号已存在'), 409
+        if email and conn.query('SELECT EmpID AS [id] FROM Employee WHERE EEmail = ?', (email,)):
+            conn.rollback()
+            return jsonify(code=409, message='邮箱已被其他职工使用'), 409
+        conn.execute(
+            'INSERT INTO Employee '
+            '(EmpID, EName, EGender, EBirthDate, EDept, EPhone, EEmail, HireDate, EEmployStatus, '
+            'PasswordHash, MustChangePassword) '
+            'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            (emp_id, name, gender, birth_date, dept or None, phone or None,
+             email or None, hire_date, status, password_hash(DEFAULT_EMPLOYEE_PASSWORD), 0))
+        conn.commit()
+        return jsonify(code=0, message='职工新增成功', data={
+            'id': emp_id, 'name': name, 'gender': gender,
+            'birthDate': birth_date.isoformat(), 'dept': dept or None,
+            'phone': phone or None, 'email': email or None,
+            'hireDate': hire_date.isoformat() if hire_date else None,
+            'status': status}), 201
+    except Exception as exc:
+        conn.rollback()
+        log.exception('admin employee 新增失败')
+        return jsonify(code=500, message='职工新增失败：%s' % exc), 500
+
+
+@app.route('/api/admin/employees/<emp_id>', methods=['DELETE'])
+@admin_required(admin_only=True)
+def api_admin_employee_delete(emp_id):
+    emp_id = str(emp_id or '').strip()
+    if not re.fullmatch(r'\d{6}', emp_id):
+        return jsonify(code=400, message='职工号必须为 6 位数字'), 400
+    if emp_id == get_auth_user()['id']:
+        return jsonify(code=409, message='不能删除当前登录账号'), 409
+
+    dependencies = (
+        ('Club', 'LeaderID', '社团负责人记录'),
+        ('JoinClub', 'EmpID', '入社申请或成员记录'),
+        ('JoinClub', 'AuditorID', '入社审批记录'),
+        ('Activity', 'LeaderID', '活动负责人记录'),
+        ('JoinActivity', 'EmpID', '活动报名记录'),
+        ('Notice', 'SenderID', '发送的通知'),
+        ('Notice', 'ReceiverID', '接收的通知'),
+    )
+    conn = get_db()
+    try:
+        locked = conn.execute('UPDATE Employee SET EName = EName WHERE EmpID = ?', (emp_id,))
+        if locked == 0:
+            conn.rollback()
+            return jsonify(code=404, message='职工不存在'), 404
+        employee = conn.query('SELECT EName AS [name] FROM Employee WHERE EmpID = ?', (emp_id,))[0]
+        related = []
+        for table, column, label in dependencies:
+            count = conn.query(
+                'SELECT COUNT(*) AS [value] FROM %s WHERE %s = ?' % (table, column),
+                (emp_id,))[0]['value']
+            if count:
+                related.append('%s %d 条' % (label, count))
+        if related:
+            conn.rollback()
+            return jsonify(code=409, message='该职工存在%s，已阻止删除；请先处理相关业务' % (
+                '、'.join(related))), 409
+        conn.execute('DELETE FROM Employee WHERE EmpID = ?', (emp_id,))
+        conn.commit()
+        return jsonify(code=0, message='职工已删除', data={'id': emp_id, 'name': employee['name']})
+    except Exception:
+        conn.rollback()
+        log.exception('admin employee 删除失败')
+        return jsonify(code=500, message='职工删除失败，请确认没有并发新增的关联数据后重试'), 500
+
+
+@app.route('/api/admin/activities', methods=['GET', 'POST'])
+@admin_required()
+def api_admin_activities():
+    conn = get_db()
+    if request.method == 'GET':
+        status = request.args.get('status', '全部')
+        if status not in ACTIVITY_STATUSES + ('全部',):
+            status = '全部'
+        keyword = (request.args.get('keyword') or '').strip()[:50]
+        params = []
+        conditions = []
+        if status != '全部':
+            conditions.append('a.ActStatus = ?')
+            params.append(status)
+        if keyword:
+            conditions.append('(a.ActName LIKE ? OR c.ClubName LIKE ? OR a.ActPlace LIKE ?)')
+            pattern = '%' + keyword + '%'
+            params.extend([pattern, pattern, pattern])
+        scope_sql, scope_params = club_scope('c')
+        where_sql = (' WHERE ' + ' AND '.join(conditions) if conditions else ' WHERE 1 = 1') + scope_sql
+        params.extend(scope_params)
+        sql = (
+            "SELECT a.ActID AS [id], a.ActName AS [name], a.ClubID AS [clubId], "
+            "       c.ClubName AS [club], c.ClubType AS [type], "
+            "       COALESCE(a.LeaderID, c.LeaderID) AS [leaderId], "
+            "       e.EName AS [leader], a.ActPlace AS [place], a.ActTime AS [time], "
+            "       a.EnrollDeadline AS [deadline], a.MaxNum AS [capacity], "
+            "       a.ActStatus AS [status], a.ActDesc AS [description], "
+            "       (SELECT COUNT(*) FROM JoinActivity j WHERE j.ActID = a.ActID AND j.JAStatus = ?) AS [enrolled], "
+            "       (SELECT COUNT(*) FROM JoinActivity j WHERE j.ActID = a.ActID AND j.JAStatus = ?) AS [pending] "
+            "FROM Activity a INNER JOIN Club c ON c.ClubID = a.ClubID "
+            "LEFT JOIN Employee e ON e.EmpID = COALESCE(a.LeaderID, c.LeaderID)"
+            + where_sql + ' ORDER BY a.ActTime DESC')
+        params = [STATUS_ACCEPTED, STATUS_PENDING] + params
+        try:
+            return jsonify(code=0, data=conn.query(sql, params))
+        except Exception as exc:
+            log.exception('admin activities 查询失败')
+            return jsonify(code=500, message='活动读取失败：%s' % exc), 500
+
+    try:
+        data = activity_payload(request.get_json(silent=True) or {})
+    except ValueError as exc:
+        return jsonify(code=400, message=str(exc)), 400
+    try:
+        if not can_manage_club(data['clubId']):
+            conn.rollback()
+            return jsonify(code=403, message='只能管理自己负责社团的活动'), 403
+        club = conn.query(
+            'SELECT LeaderID AS [leaderId], ClubStatus AS [status] FROM Club WHERE ClubID = ?',
+            (data['clubId'],))
+        if not club or club[0]['status'] != '正常':
+            conn.rollback()
+            return jsonify(code=400, message='主办社团不存在或已解散'), 400
+        if data['leaderId'] and not conn.query(
+                'SELECT EmpID AS [id] FROM Employee WHERE EmpID = ?', (data['leaderId'],)):
+            conn.rollback()
+            return jsonify(code=400, message='活动负责人不存在'), 400
+        act_id = next_activity_id(conn)
+        conn.execute(
+            'INSERT INTO Activity (ActID, ActName, ClubID, LeaderID, ActPlace, ActTime, '
+            'EnrollDeadline, MaxNum, ActStatus, ActDesc) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+            (act_id, data['name'], data['clubId'], data['leaderId'], data['place'], data['time'],
+             data['deadline'], data['capacity'], data['status'], data['description']))
+        if data['status'] == '报名中':
+            publish_activity_notice(conn, act_id, data['clubId'], data['leaderId'], data['name'])
+        conn.commit()
+        return jsonify(code=0, message='活动发布成功', data={'id': act_id})
+    except ValueError as exc:
+        conn.rollback()
+        return jsonify(code=400, message=str(exc)), 400
+    except Exception as exc:
+        conn.rollback()
+        log.exception('admin activity 创建失败')
+        return jsonify(code=500, message='活动发布失败：%s' % exc), 500
+
+
+@app.route('/api/admin/activities/<act_id>', methods=['PUT'])
+@admin_required()
+def api_admin_activity_update(act_id):
+    try:
+        data = activity_payload(request.get_json(silent=True) or {})
+    except ValueError as exc:
+        return jsonify(code=400, message=str(exc)), 400
+    conn = get_db()
+    try:
+        old = conn.query(
+            'SELECT ActID AS [id], ActStatus AS [status], ClubID AS [clubId], '
+            'LeaderID AS [leaderId] FROM Activity WHERE ActID = ?', (act_id,))
+        if not old:
+            conn.rollback()
+            return jsonify(code=404, message='活动不存在'), 404
+        if not can_manage_club(old[0]['clubId']) or not can_manage_club(data['clubId']):
+            conn.rollback()
+            return jsonify(code=403, message='只能管理自己负责社团的活动'), 403
+        club = conn.query(
+            'SELECT LeaderID AS [leaderId], ClubStatus AS [status] FROM Club WHERE ClubID = ?',
+            (data['clubId'],))
+        if not club or club[0]['status'] != '正常':
+            conn.rollback()
+            return jsonify(code=400, message='主办社团不存在或已解散'), 400
+        if data['leaderId'] and not conn.query(
+                'SELECT EmpID AS [id] FROM Employee WHERE EmpID = ?', (data['leaderId'],)):
+            conn.rollback()
+            return jsonify(code=400, message='活动负责人不存在'), 400
+        if data['capacity'] is not None:
+            enrolled = conn.query(
+                'SELECT COUNT(*) AS [value] FROM JoinActivity WHERE ActID = ? AND JAStatus = ?',
+                (act_id, STATUS_ACCEPTED))[0]['value']
+            if enrolled > data['capacity']:
+                conn.rollback()
+                return jsonify(code=400, message='人数上限不能小于已确认报名人数'), 400
+        conn.execute(
+            'UPDATE Activity SET ActName = ?, ClubID = ?, LeaderID = ?, ActPlace = ?, '
+            'ActTime = ?, EnrollDeadline = ?, MaxNum = ?, ActStatus = ?, ActDesc = ? WHERE ActID = ?',
+            (data['name'], data['clubId'], data['leaderId'], data['place'], data['time'],
+             data['deadline'], data['capacity'], data['status'], data['description'], act_id))
+        if data['status'] == '报名中' and old[0]['status'] != '报名中':
+            publish_activity_notice(conn, act_id, data['clubId'], data['leaderId'], data['name'])
+        conn.commit()
+        return jsonify(code=0, message='活动已更新')
+    except Exception as exc:
+        conn.rollback()
+        log.exception('admin activity 更新失败')
+        return jsonify(code=500, message='活动更新失败：%s' % exc), 500
+
+
+@app.route('/api/admin/activities/<act_id>', methods=['DELETE'])
+@admin_required()
+def api_admin_activity_delete(act_id):
+    act_id = str(act_id or '').strip()
+    if not act_id or len(act_id) > 20:
+        return jsonify(code=400, message='活动编号格式不正确'), 400
+
+    conn = get_db()
+    try:
+        locked = conn.execute('UPDATE Activity SET ActName = ActName WHERE ActID = ?', (act_id,))
+        if locked == 0:
+            conn.rollback()
+            return jsonify(code=404, message='活动不存在'), 404
+        activity = conn.query(
+            'SELECT ActID AS [id], ActName AS [name], ClubID AS [clubId] FROM Activity WHERE ActID = ?',
+            (act_id,))[0]
+        if not can_manage_club(activity['clubId']):
+            conn.rollback()
+            return jsonify(code=403, message='只能删除自己负责社团的活动'), 403
+        enrollment_count = conn.query(
+            'SELECT COUNT(*) AS [value] FROM JoinActivity WHERE ActID = ?',
+            (act_id,))[0]['value']
+        notice_count = conn.query(
+            'SELECT COUNT(*) AS [value] FROM Notice WHERE ActID = ?',
+            (act_id,))[0]['value']
+        conn.execute('DELETE FROM Notice WHERE ActID = ?', (act_id,))
+        conn.execute('DELETE FROM JoinActivity WHERE ActID = ?', (act_id,))
+        affected = conn.execute('DELETE FROM Activity WHERE ActID = ?', (act_id,))
+        if affected == 0:
+            conn.rollback()
+            return jsonify(code=404, message='活动不存在'), 404
+        conn.commit()
+        return jsonify(
+            code=0,
+            message='活动已删除',
+            data={
+                'id': activity['id'],
+                'name': activity['name'],
+                'enrollmentsDeleted': enrollment_count,
+                'noticesDeleted': notice_count})
+    except Exception as exc:
+        conn.rollback()
+        log.exception('admin activity 删除失败')
+        return jsonify(code=500, message='活动删除失败：%s' % exc), 500
+
+
+@app.route('/api/admin/activities/<act_id>/enrollments', methods=['GET'])
+@admin_required()
+def api_admin_activity_enrollments(act_id):
+    conn = get_db()
+    try:
+        activity = conn.query(
+            'SELECT ActID AS [id], ActName AS [name], ClubID AS [clubId] FROM Activity WHERE ActID = ?',
+            (act_id,))
+        if not activity:
+            return jsonify(code=404, message='活动不存在'), 404
+        if not can_manage_club(activity[0]['clubId']):
+            return jsonify(code=403, message='只能查看自己负责社团的报名名单'), 403
+        rows = conn.query(
+            'SELECT e.EmpID AS [id], e.EName AS [name], e.EDept AS [dept], '
+            '       j.EnrollTime AS [enrollTime], j.JAStatus AS [status], '
+            '       j.AttendStatus AS [attendStatus], j.CheckinTime AS [checkinTime] '
+            'FROM JoinActivity j INNER JOIN Employee e ON e.EmpID = j.EmpID '
+            'WHERE j.ActID = ? ORDER BY j.EnrollTime DESC', (act_id,))
+        return jsonify(code=0, data={'activity': activity[0], 'enrollments': rows})
+    except Exception as exc:
+        log.exception('admin enrollments 查询失败')
+        return jsonify(code=500, message='报名名单读取失败：%s' % exc), 500
+
+
+@app.route('/api/dashboard', methods=['GET'])
+@admin_required()
+def api_dashboard():
+    """看板顶部四个统计卡片：社团数 / 职工数 / 待审批人数 / 本月活动场次。"""
+    m_start, m_end = month_range()
+    user = get_auth_user()
+    conn = get_db()
+    try:
+        scope_sql, scope_params = club_scope('c')
+        clubs = conn.query(
+            'SELECT COUNT(*) AS [value] FROM Club c WHERE 1 = 1' + scope_sql,
+            scope_params)[0]['value']
+        if user['role'] == 'admin':
+            employees = conn.query('SELECT COUNT(*) AS [value] FROM Employee')[0]['value']
+        else:
+            employees = conn.query(
+                'SELECT COUNT(DISTINCT j.EmpID) AS [value] FROM JoinClub j '
+                'INNER JOIN Club c ON c.ClubID = j.ClubID WHERE j.JoinStatus = ?'
+                + scope_sql, [STATUS_ACCEPTED] + scope_params)[0]['value']
+        pending = conn.query(
+            'SELECT COUNT(*) AS [value] FROM JoinClub j INNER JOIN Club c ON c.ClubID = j.ClubID '
+            'WHERE j.JoinStatus = ?' + scope_sql,
+            [STATUS_PENDING] + scope_params)[0]['value']
+        acts = conn.query(
+            'SELECT COUNT(*) AS [value] FROM Activity a INNER JOIN Club c ON c.ClubID = a.ClubID '
+            'WHERE a.ActTime >= ? AND a.ActTime < ?' + scope_sql,
+            [m_start, m_end] + scope_params)[0]['value']
         return jsonify(code=0, data={
-            'clubCount':     clubs,
+            'clubCount': clubs,
             'employeeCount': employees,
-            'pendingCount':  pending,
+            'pendingCount': pending,
             'activityCount': acts,
-            'month':         m_start[:7],
+            'month': m_start[:7],
+            'role': user['role'],
+            'scopeLabel': '全系统' if user['role'] == 'admin' else '、'.join(
+                club['name'] for club in user['clubs']) or '暂无负责社团',
         })
     except Exception as exc:
         log.exception('dashboard 查询失败')
         return jsonify(code=500, message='数据库连接或查询失败：%s' % exc), 500
 
 
+@app.route('/api/admin/dashboard/<kind>', methods=['GET'])
+@admin_required()
+def api_admin_dashboard_detail(kind):
+    if kind not in ('clubs', 'employees', 'pending', 'activities'):
+        return jsonify(code=404, message='统计明细类型不存在'), 404
+    user = get_auth_user()
+    conn = get_db()
+    scope_sql, scope_params = club_scope('c')
+    try:
+        if kind == 'clubs':
+            rows = conn.query(
+                'SELECT c.ClubID AS [id], c.ClubName AS [name], c.ClubType AS [type], '
+                'e.EName AS [leader], c.ClubStatus AS [status], '
+                '(SELECT COUNT(*) FROM JoinClub j WHERE j.ClubID = c.ClubID AND j.JoinStatus = ?) AS [memberCount], '
+                '(SELECT COUNT(*) FROM Activity a WHERE a.ClubID = c.ClubID) AS [activityCount] '
+                'FROM Club c INNER JOIN Employee e ON e.EmpID = c.LeaderID '
+                'WHERE 1 = 1' + scope_sql + ' ORDER BY c.ClubName',
+                [STATUS_ACCEPTED] + scope_params)
+            columns = [('name', '社团'), ('type', '类别'), ('leader', '负责人'),
+                       ('memberCount', '已确认人数'), ('activityCount', '活动场次'), ('status', '状态')]
+            title = '负责社团' if user['role'] == 'leader' else '累计社团'
+        elif kind == 'employees':
+            if user['role'] == 'admin':
+                rows = conn.query(
+                    'SELECT EmpID AS [id], EName AS [name], EDept AS [dept], EPhone AS [phone], '
+                    'EEmployStatus AS [status] FROM Employee ORDER BY EDept, EName, EmpID')
+            else:
+                rows = conn.query(
+                    'SELECT DISTINCT e.EmpID AS [id], e.EName AS [name], e.EDept AS [dept], '
+                    'e.EPhone AS [phone], e.EEmployStatus AS [status] '
+                    'FROM Employee e INNER JOIN JoinClub j ON j.EmpID = e.EmpID '
+                    'INNER JOIN Club c ON c.ClubID = j.ClubID WHERE j.JoinStatus = ?'
+                    + scope_sql + ' ORDER BY e.EDept, e.EName, e.EmpID',
+                    [STATUS_ACCEPTED] + scope_params)
+                memberships = conn.query(
+                    'SELECT j.EmpID AS [empId], c.ClubName AS [clubName] '
+                    'FROM JoinClub j INNER JOIN Club c ON c.ClubID = j.ClubID '
+                    'WHERE j.JoinStatus = ?' + scope_sql,
+                    [STATUS_ACCEPTED] + scope_params)
+                club_map = {}
+                for item in memberships:
+                    club_map.setdefault(item['empId'], []).append(item['clubName'])
+                for row in rows:
+                    row['clubs'] = '、'.join(club_map.get(row['id'], []))
+            columns = [('name', '职工'), ('id', '职工号'), ('dept', '部门'),
+                       ('phone', '联系电话'), ('status', '状态')]
+            if user['role'] == 'leader':
+                columns.insert(4, ('clubs', '所属社团'))
+            title = '社团已确认职工' if user['role'] == 'leader' else '总职工人数'
+        elif kind == 'pending':
+            rows = conn.query(
+                'SELECT e.EName AS [name], e.EmpID AS [empId], c.ClubName AS [club], '
+                'j.JoinDate AS [joinDate] FROM JoinClub j '
+                'INNER JOIN Employee e ON e.EmpID = j.EmpID '
+                'INNER JOIN Club c ON c.ClubID = j.ClubID '
+                'WHERE j.JoinStatus = ?' + scope_sql + ' ORDER BY j.JoinDate DESC',
+                [STATUS_PENDING] + scope_params)
+            columns = [('name', '申请职工'), ('empId', '职工号'), ('club', '申请社团'), ('joinDate', '申请时间')]
+            title = '待审批申请'
+        else:
+            m_start, m_end = month_range()
+            rows = conn.query(
+                'SELECT a.ActName AS [name], c.ClubName AS [club], a.ActTime AS [time], '
+                'a.ActStatus AS [status], '
+                '(SELECT COUNT(*) FROM JoinActivity j WHERE j.ActID = a.ActID AND j.JAStatus = ?) AS [enrolled] '
+                'FROM Activity a INNER JOIN Club c ON c.ClubID = a.ClubID '
+                'WHERE a.ActTime >= ? AND a.ActTime < ?' + scope_sql + ' ORDER BY a.ActTime',
+                [STATUS_ACCEPTED, m_start, m_end] + scope_params)
+            columns = [('name', '活动'), ('club', '主办社团'), ('time', '活动时间'),
+                       ('enrolled', '已确认报名'), ('status', '状态')]
+            title = m_start[:7] + ' 本月活动'
+        return jsonify(code=0, data={
+            'title': title, 'scope': user['roleLabel'],
+            'columns': [{'key': key, 'label': label} for key, label in columns],
+            'rows': rows, 'total': len(rows)})
+    except Exception as exc:
+        log.exception('统计明细查询失败')
+        return jsonify(code=500, message='统计明细读取失败：%s' % exc), 500
+
+
 @app.route('/api/applications', methods=['GET'])
+@admin_required()
 def api_applications():
     """入社申请列表。status=待确认 / 已确认 / 已拒绝 / 全部；keyword 按姓名或社团名称模糊匹配。"""
     status  = request.args.get('status', STATUS_PENDING)
@@ -295,25 +1537,28 @@ def api_applications():
         status = STATUS_PENDING
 
     sql = (
-        "SELECT j.[职工号], e.[姓名], e.[部门], "
-        "       j.[社团编号], c.[社团名称], c.[负责人编号], l.[姓名] AS [负责人], "
-        "       j.[申请日期], j.[状态], j.[审批时间], j.[审批意见], a.[姓名] AS [审批人] "
-        "FROM [参加表] j "
-        "INNER JOIN [职工表] e ON e.[职工号] = j.[职工号] "
-        "INNER JOIN [社团表] c ON c.[社团编号] = j.[社团编号] "
-        "LEFT  JOIN [职工表] l ON l.[职工号] = c.[负责人编号] "
-        "LEFT  JOIN [职工表] a ON a.[职工号] = j.[审批人编号] "
+        "SELECT j.EmpID AS [职工号], e.EName AS [姓名], e.EDept AS [部门], "
+        "       j.ClubID AS [社团编号], c.ClubName AS [社团名称], c.LeaderID AS [负责人编号], l.EName AS [负责人], "
+        "       j.JoinDate AS [申请日期], j.JoinStatus AS [状态], j.AuditTime AS [审批时间], "
+        "       j.AuditRemark AS [审批意见], a.EName AS [审批人] "
+        "FROM JoinClub j "
+        "INNER JOIN Employee e ON e.EmpID = j.EmpID "
+        "INNER JOIN Club c ON c.ClubID = j.ClubID "
+        "LEFT  JOIN Employee l ON l.EmpID = c.LeaderID "
+        "LEFT  JOIN Employee a ON a.EmpID = j.AuditorID "
         "WHERE 1 = 1")
-    params = []
+    scope_sql, scope_params = club_scope('c')
+    sql += scope_sql
+    params = list(scope_params)
 
     if status != '全部':
-        sql += " AND j.[状态] = ?"
+        sql += " AND j.JoinStatus = ?"
         params.append(status)
     if keyword:
         # 通配符放在参数值里，SQL 文本中不出现字面量 %，兼容 pymssql 的 %s 风格
-        sql += " AND (e.[姓名] LIKE ? OR c.[社团名称] LIKE ?)"
+        sql += " AND (e.EName LIKE ? OR c.ClubName LIKE ?)"
         params.extend([f'%{keyword}%', f'%{keyword}%'])
-    sql += " ORDER BY j.[申请日期] DESC"
+    sql += " ORDER BY j.JoinDate DESC"
 
     conn = get_db()
     try:
@@ -325,6 +1570,7 @@ def api_applications():
 
 
 @app.route('/api/approve', methods=['POST', 'OPTIONS'])
+@admin_required()
 def api_approve():
     """审批：把一条"待确认"的入社申请改为"已确认"或"已拒绝"。
 
@@ -343,7 +1589,6 @@ def api_approve():
     club_id = str(body.get('社团编号') or '').strip()
     result  = str(body.get('结果') or '').strip()
     remark  = str(body.get('审批意见') or '').strip()[:100]
-    auditor = str(body.get('审批人编号') or '').strip()
 
     # ---- 参数校验：白名单 + 长度限制，绝不信任前端 ----
     if result not in (STATUS_ACCEPTED, STATUS_REJECTED):
@@ -352,18 +1597,21 @@ def api_approve():
         return jsonify(code=400, message='缺少职工号或社团编号'), 400
     if len(emp_id) > 20 or len(club_id) > 20:
         return jsonify(code=400, message='参数长度超限'), 400
+    if not can_manage_club(club_id):
+        return jsonify(code=403, message='只能审批自己负责社团的申请'), 403
 
     now = datetime.datetime.now()
     conn = get_db()
     try:
+        conn.execute('UPDATE Club SET ClubName = ClubName WHERE ClubID = ?', (club_id,))
         # 1) 读取当前记录与社团信息
         rows = conn.query(
-            "SELECT j.[状态], c.[负责人编号], c.[人数上限], "
-            "       (SELECT COUNT(*) FROM [参加表] j2 "
-            "         WHERE j2.[社团编号] = c.[社团编号] AND j2.[状态] = ?) AS [现有] "
-            "FROM [参加表] j "
-            "INNER JOIN [社团表] c ON c.[社团编号] = j.[社团编号] "
-            "WHERE j.[职工号] = ? AND j.[社团编号] = ?",
+            "SELECT j.JoinStatus AS [状态], c.LeaderID AS [负责人编号], c.MaxMembers AS [人数上限], "
+            "       (SELECT COUNT(*) FROM JoinClub j2 "
+            "         WHERE j2.ClubID = c.ClubID AND j2.JoinStatus = ?) AS [现有] "
+            "FROM JoinClub j "
+            "INNER JOIN Club c ON c.ClubID = j.ClubID "
+            "WHERE j.EmpID = ? AND j.ClubID = ?",
             (STATUS_ACCEPTED, emp_id, club_id))
         if not rows:
             return jsonify(code=404, message='该申请记录不存在'), 404
@@ -378,13 +1626,13 @@ def api_approve():
             return jsonify(code=400,
                            message='社团名额已满（上限 %s 人），无法确认' % row['人数上限']), 400
 
-        # 3) 确定审批人：优先用前端传入的负责人，非法或缺省时回退到社团负责人
-        final_auditor = auditor if auditor and auditor != emp_id else (row['负责人编号'] or None)
+        # 3) 审批人始终取当前登录账号，不能由前端伪造
+        final_auditor = get_auth_user()['id']
 
         # 4) 更新审批结果
         affected = conn.execute(
-            "UPDATE [参加表] SET [状态] = ?, [审批人编号] = ?, [审批时间] = ?, [审批意见] = ? "
-            "WHERE [职工号] = ? AND [社团编号] = ? AND [状态] = ?",
+            "UPDATE JoinClub SET JoinStatus = ?, AuditorID = ?, AuditTime = ?, AuditRemark = ? "
+            "WHERE EmpID = ? AND ClubID = ? AND JoinStatus = ?",
             (result, final_auditor, now,
              remark or ('欢迎加入本社团' if result == STATUS_ACCEPTED else '暂不符合条件'),
              emp_id, club_id, STATUS_PENDING))
@@ -395,9 +1643,9 @@ def api_approve():
         # 5) 写入一条"审批结果"通知（发送人必须存在于职工表，否则违反外键约束）
         if final_auditor:
             conn.execute(
-                "INSERT INTO [通知表] "
-                "([通知类型], [标题], [内容], [发送人编号], [发送时间], "
-                " [社团编号], [接收职工编号], [是否已读]) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "INSERT INTO Notice "
+                "(NoticeType, NTitle, NContent, SenderID, SendTime, "
+                " ClubID, ReceiverID, IsRead) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 ('审批结果',
                  '入社申请%s' % ('已通过' if result == STATUS_ACCEPTED else '未通过'),
                  '您申请加入社团的审批结果为【%s】。%s' % (result, remark),
@@ -413,29 +1661,33 @@ def api_approve():
 
 
 @app.route('/api/stats', methods=['GET'])
+@admin_required()
 def api_stats():
     """图表数据：饼图（各社团已确认人数）+ 柱状图（各社团活动场次）。
 
     两处都使用 LEFT JOIN，保证"零成员 / 零活动"的社团仍然出现在图上；
     若写成 INNER JOIN，这类社团会被静默丢弃，统计口径就漏项了。
     注意过滤条件必须写在 ON 子句里：写在 WHERE 里会让 LEFT JOIN 退化为 INNER JOIN。"""
+    scope_sql, scope_params = club_scope('c')
     pie_sql = (
-        "SELECT c.[社团名称] AS [name], COUNT(j.[职工号]) AS [value] "
-        "FROM [社团表] c "
-        "LEFT JOIN [参加表] j ON j.[社团编号] = c.[社团编号] AND j.[状态] = ? "
-        "GROUP BY c.[社团名称] "
-        "ORDER BY COUNT(j.[职工号]) DESC")
+        "SELECT c.ClubName AS [name], COUNT(j.EmpID) AS [value] "
+        "FROM Club c "
+        "LEFT JOIN JoinClub j ON j.ClubID = c.ClubID AND j.JoinStatus = ? "
+        "WHERE 1 = 1" + scope_sql + " "
+        "GROUP BY c.ClubName "
+        "ORDER BY COUNT(j.EmpID) DESC")
     bar_sql = (
-        "SELECT c.[社团名称] AS [name], COUNT(a.[活动编号]) AS [value] "
-        "FROM [社团表] c "
-        "LEFT JOIN [活动表] a ON a.[社团编号] = c.[社团编号] "
-        "GROUP BY c.[社团名称] "
-        "ORDER BY COUNT(a.[活动编号]) DESC")
+        "SELECT c.ClubName AS [name], COUNT(a.ActID) AS [value] "
+        "FROM Club c "
+        "LEFT JOIN Activity a ON a.ClubID = c.ClubID "
+        "WHERE 1 = 1" + scope_sql + " "
+        "GROUP BY c.ClubName "
+        "ORDER BY COUNT(a.ActID) DESC")
     conn = get_db()
     try:
         return jsonify(code=0, data={
-            'pie': conn.query(pie_sql, (STATUS_ACCEPTED,)),
-            'bar': conn.query(bar_sql),
+            'pie': conn.query(pie_sql, [STATUS_ACCEPTED] + scope_params),
+            'bar': conn.query(bar_sql, scope_params),
             'generatedAt': datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
         })
     except Exception as exc:
@@ -444,19 +1696,22 @@ def api_stats():
 
 
 @app.route('/api/notices', methods=['GET'])
+@admin_required()
 def api_notices():
     """最近通知列表（看板滚动区数据源）。"""
     limit = safe_int(request.args.get('limit'), 8, 1, 50)
+    scope_sql, scope_params = club_scope('n')
     sql = (
-        "SELECT n.[通知编号], n.[通知类型], n.[标题], n.[内容], n.[发送时间], "
-        "       e.[姓名] AS [发送人], c.[社团名称] "
-        "FROM [通知表] n "
-        "LEFT JOIN [职工表] e ON e.[职工号] = n.[发送人编号] "
-        "LEFT JOIN [社团表] c ON c.[社团编号] = n.[社团编号] "
-        "ORDER BY n.[发送时间] DESC")
+        "SELECT n.NoticeID AS [通知编号], n.NoticeType AS [通知类型], n.NTitle AS [标题], "
+        "       n.NContent AS [内容], n.SendTime AS [发送时间], e.EName AS [发送人], c.ClubName AS [社团名称] "
+        "FROM Notice n "
+        "LEFT JOIN Employee e ON e.EmpID = n.SenderID "
+        "LEFT JOIN Club c ON c.ClubID = n.ClubID "
+        "WHERE 1 = 1" + scope_sql + " "
+        "ORDER BY n.SendTime DESC")
     conn = get_db()
     try:
-        rows = conn.query(sql, (), limit=limit)
+        rows = conn.query(sql, scope_params, limit=limit)
         return jsonify(code=0, data=rows, total=len(rows))
     except Exception as exc:
         log.exception('notices 查询失败')
@@ -479,81 +1734,161 @@ def api_health():
 def init_demo_db():
     import sqlite3
     if os.path.exists(SQLITE_PATH):
+        conn = sqlite3.connect(SQLITE_PATH)
+        try:
+            columns = {row[1] for row in conn.execute('PRAGMA table_info(Employee)')}
+            if 'PasswordHash' not in columns:
+                conn.execute('ALTER TABLE Employee ADD COLUMN PasswordHash TEXT')
+            if 'MustChangePassword' not in columns:
+                conn.execute('ALTER TABLE Employee ADD COLUMN MustChangePassword INTEGER NOT NULL DEFAULT 0')
+            conn.execute('UPDATE Employee SET MustChangePassword = 0')
+            conn.commit()
+        finally:
+            conn.close()
         return
     log.info('未发现演示库，正在创建 %s', SQLITE_PATH)
     conn = sqlite3.connect(SQLITE_PATH)
     cur = conn.cursor()
     cur.executescript("""
-        CREATE TABLE 职工表(职工号 TEXT PRIMARY KEY, 姓名 TEXT, 性别 TEXT,
-                            年龄 INTEGER, 部门 TEXT, 联系电话 TEXT);
-        CREATE TABLE 社团表(社团编号 TEXT PRIMARY KEY, 社团名称 TEXT, 类别 TEXT,
-                            负责人编号 TEXT, 活动地点 TEXT, 人数上限 INTEGER, 状态 TEXT);
-        CREATE TABLE 参加表(职工号 TEXT, 社团编号 TEXT, 申请日期 TEXT, 状态 TEXT,
-                            审批人编号 TEXT, 审批时间 TEXT, 审批意见 TEXT,
-                            PRIMARY KEY(职工号, 社团编号));
-        CREATE TABLE 活动表(活动编号 TEXT PRIMARY KEY, 活动名称 TEXT, 社团编号 TEXT,
-                            活动时间 TEXT, 活动地点 TEXT, 人数限额 INTEGER, 状态 TEXT);
-        CREATE TABLE 通知表(通知编号 INTEGER PRIMARY KEY AUTOINCREMENT, 通知类型 TEXT,
-                            标题 TEXT, 内容 TEXT, 发送人编号 TEXT, 发送时间 TEXT,
-                            活动编号 TEXT, 社团编号 TEXT, 接收职工编号 TEXT, 是否已读 INTEGER);
+        PRAGMA foreign_keys = ON;
+        CREATE TABLE Employee (
+            EmpID TEXT PRIMARY KEY, EName TEXT NOT NULL, EGender TEXT,
+            EBirthDate TEXT NOT NULL, EDept TEXT, EPhone TEXT, EEmail TEXT,
+            HireDate TEXT, EEmployStatus TEXT NOT NULL DEFAULT '在职',
+            PasswordHash TEXT, MustChangePassword INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE UNIQUE INDEX UQ_Employee_Email ON Employee(EEmail) WHERE EEmail IS NOT NULL;
+        CREATE TABLE Club (
+            ClubID TEXT PRIMARY KEY, ClubName TEXT NOT NULL UNIQUE, ClubType TEXT NOT NULL,
+            LeaderID TEXT NOT NULL REFERENCES Employee(EmpID), ClubPlace TEXT,
+            FoundDate TEXT NOT NULL, MaxMembers INTEGER NOT NULL, ClubDesc TEXT,
+            ClubStatus TEXT NOT NULL DEFAULT '正常'
+        );
+        CREATE TABLE JoinClub (
+            EmpID TEXT NOT NULL REFERENCES Employee(EmpID),
+            ClubID TEXT NOT NULL REFERENCES Club(ClubID),
+            JoinDate TEXT NOT NULL, JoinStatus TEXT NOT NULL DEFAULT '待确认',
+            AuditorID TEXT REFERENCES Employee(EmpID), AuditTime TEXT, AuditRemark TEXT,
+            PRIMARY KEY (EmpID, ClubID)
+        );
+        CREATE TABLE Activity (
+            ActID TEXT PRIMARY KEY, ActName TEXT NOT NULL,
+            ClubID TEXT NOT NULL REFERENCES Club(ClubID),
+            LeaderID TEXT REFERENCES Employee(EmpID), ActPlace TEXT,
+            ActTime TEXT NOT NULL, EnrollDeadline TEXT, MaxNum INTEGER,
+            ActStatus TEXT NOT NULL DEFAULT '报名中', ActDesc TEXT
+        );
+        CREATE TABLE JoinActivity (
+            EmpID TEXT NOT NULL REFERENCES Employee(EmpID),
+            ActID TEXT NOT NULL REFERENCES Activity(ActID),
+            EnrollTime TEXT NOT NULL, JAStatus TEXT NOT NULL DEFAULT '待确认',
+            AttendStatus TEXT NOT NULL DEFAULT '未签到', CheckinTime TEXT,
+            PRIMARY KEY (EmpID, ActID)
+        );
+        CREATE TABLE Notice (
+            NoticeID INTEGER PRIMARY KEY AUTOINCREMENT, NoticeType TEXT NOT NULL,
+            NTitle TEXT NOT NULL, NContent TEXT, SenderID TEXT REFERENCES Employee(EmpID),
+            SendTime TEXT NOT NULL, ActID TEXT REFERENCES Activity(ActID),
+            ClubID TEXT REFERENCES Club(ClubID), ReceiverID TEXT REFERENCES Employee(EmpID),
+            IsRead INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE VIEW 职工表 AS
+            SELECT EmpID AS 职工号, EName AS 姓名, EGender AS 性别, NULL AS 年龄,
+                   EDept AS 部门, EPhone AS 联系电话 FROM Employee;
+        CREATE VIEW 社团表 AS
+            SELECT ClubID AS 社团编号, ClubName AS 社团名称, LeaderID AS 负责人编号,
+                   MaxMembers AS 人数上限, ClubStatus AS 状态 FROM Club;
+        CREATE VIEW 参加表 AS
+            SELECT EmpID AS 职工号, ClubID AS 社团编号, JoinDate AS 申请日期,
+                   JoinStatus AS 状态, AuditorID AS 审批人编号, AuditTime AS 审批时间,
+                   AuditRemark AS 审批意见 FROM JoinClub;
+        CREATE VIEW 活动表 AS
+            SELECT ActID AS 活动编号, ActName AS 活动名称, ClubID AS 社团编号,
+                   ActTime AS 活动时间, ActPlace AS 活动地点, ActStatus AS 状态 FROM Activity;
+        CREATE VIEW 通知表 AS
+            SELECT NoticeID AS 通知编号, NoticeType AS 通知类型, NTitle AS 标题,
+                   NContent AS 内容, SenderID AS 发送人编号, SendTime AS 发送时间,
+                   ClubID AS 社团编号, ReceiverID AS 接收职工编号, IsRead AS 是否已读 FROM Notice;
     """)
 
-    emps = [('100001', '张伟', '男', 38, '教务处', '13800000001'),
-            ('100002', '李娜', '女', 34, '计算机学院', '13800000002'),
-            ('100003', '王强', '男', 41, '机械学院', '13800000003'),
-            ('100004', '赵敏', '女', 31, '外国语学院', '13800000004'),
-            ('100005', '陈刚', '男', 36, '总务处', '13800000005'),
-            ('100006', '刘芳', '女', 33, '财务处', '13800000006'),
-            ('100007', '孙浩', '男', 29, '体育学院', '13800000007'),
-            ('100008', '周雪', '女', 35, '图书馆', '13800000008'),
-            ('100009', '吴磊', '男', 30, '计算机学院', '13800000009'),
-            ('100010', '郑洁', '女', 27, '学工处', '13800000010')]
-    clubs = [('C001', '篮球社', '体育类', '100007', '西区体育馆', 30, '正常'),
-             ('C002', '摄影协会', '文艺类', '100002', '艺术楼205', 25, '正常'),
-             ('C003', '读书社', '学术类', '100004', '图书馆报告厅', 40, '正常'),
-             ('C004', '志愿者服务队', '公益类', '100001', '行政楼101', 50, '正常'),
-             ('C005', '羽毛球社', '体育类', '100005', '东区风雨球馆', 20, '正常'),
-             ('C006', '合唱团', '文艺类', '100006', '音乐厅', 35, '正常')]
+    emps = [('100001', '张伟', '男', '教务处', '13800000001'),
+            ('100002', '李娜', '女', '计算机学院', '13800000002'),
+            ('100003', '王强', '男', '机械学院', '13800000003'),
+            ('100004', '赵敏', '女', '外国语学院', '13800000004'),
+            ('100005', '陈刚', '男', '总务处', '13800000005'),
+            ('100006', '刘芳', '女', '财务处', '13800000006'),
+            ('100007', '孙浩', '男', '体育学院', '13800000007'),
+            ('100008', '周雪', '女', '图书馆', '13800000008'),
+            ('100009', '吴磊', '男', '计算机学院', '13800000009'),
+            ('100010', '郑洁', '女', '学工处', '13800000010')]
+    clubs = [('C001', '篮球社', '体育类', '100007', '西区体育馆', 30, '篮球训练与友谊赛'),
+             ('C002', '摄影协会', '文艺类', '100002', '艺术楼205', 25, '校园摄影与外拍实践'),
+             ('C003', '读书社', '学术类', '100004', '图书馆报告厅', 40, '阅读分享与读书交流'),
+             ('C004', '志愿者服务队', '公益类', '100001', '行政楼101', 50, '社区服务与公益活动'),
+             ('C005', '羽毛球社', '体育类', '100005', '东区风雨球馆', 20, '羽毛球锻炼与交流'),
+             ('C006', '合唱团', '文艺类', '100006', '音乐厅', 35, '合唱排练与演出')]
 
-    this_month = datetime.date.today().replace(day=1).strftime('%Y-%m')
-    acts = [('A00001', '春季师生篮球友谊赛', 'C001', '2026-04-20 15:00:00', '西区体育馆', 20, '已结束'),
-            ('A00002', '校园秋色外拍活动', 'C002', '2026-10-09 08:30:00', '校门集合', 15, '已结束'),
-            ('A00003', '《乡土中国》读书会', 'C003', f'{this_month}-12 19:00:00', '图书馆报告厅', 30, '报名中'),
-            ('A00004', '社区敬老志愿服务', 'C004', f'{this_month}-18 09:00:00', '南湖社区', 25, '报名中'),
-            ('A00005', '迎新年长跑活动', 'C001', f'{this_month}-25 07:30:00', '南校区操场', 50, '报名中'),
-            ('A00006', '红歌合唱排练', 'C006', '2026-09-28 19:00:00', '音乐厅', 20, '已结束'),
-            ('A00007', '教职工趣味运动会', 'C004', '2026-11-08 08:30:00', '北校区田径场', 60, '已结束')]
+    now = datetime.datetime.now().replace(second=0, microsecond=0)
+    stamp = lambda days, hour=0, minute=0: (now + datetime.timedelta(days=days)).replace(
+        hour=hour, minute=minute).strftime('%Y-%m-%d %H:%M:%S')
+    acts = [
+        ('A00001', '春季师生篮球友谊赛', 'C001', '100007', '西区体育馆', stamp(-10, 15), stamp(-11, 18), 20, '已结束', '师生篮球交流赛'),
+        ('A00002', '校园秋色外拍活动', 'C002', '100002', '校门集合', stamp(-3, 8, 30), stamp(-4, 17), 15, '已结束', '校园秋色摄影实践'),
+        ('A00003', '《乡土中国》读书会', 'C003', '100004', '图书馆报告厅', stamp(5, 19), stamp(4, 17), 30, '报名中', '共同阅读与讨论'),
+        ('A00004', '社区敬老志愿服务', 'C004', '100001', '南湖社区', stamp(8, 9), stamp(7, 17), 25, '报名中', '社区陪伴与志愿服务'),
+        ('A00005', '迎新年长跑活动', 'C001', '100007', '南校区操场', stamp(12, 7, 30), stamp(11, 17), 50, '报名中', '五公里健康跑'),
+        ('A00006', '红歌合唱排练', 'C006', '100006', '音乐厅', stamp(0, 19), stamp(-1, 17), 20, '进行中', '合唱排练与声部练习'),
+        ('A00007', '教职工趣味运动会', 'C004', '100001', '北校区田径场', stamp(-20, 8, 30), stamp(-21, 17), 60, '已结束', '趣味运动与团队协作')]
     joins = [('100001', 'C001', '2026-03-05 09:12:00', '已确认', '100007', '2026-03-06 10:00:00', '欢迎加入'),
              ('100002', 'C001', '2026-03-06 14:20:00', '已拒绝', '100007', '2026-03-07 09:30:00', '名额已满'),
              ('100003', 'C001', '2026-03-08 16:05:00', '已确认', '100007', '2026-03-09 08:40:00', ''),
              ('100004', 'C002', '2026-04-02 10:00:00', '已确认', '100002', '2026-04-03 11:00:00', '有基础'),
-             ('100005', 'C002', '2026-11-10 15:30:00', '待确认', None, None, None),
+             ('100005', 'C002', stamp(-1, 15, 30), '待确认', None, None, None),
              ('100006', 'C003', '2026-05-06 09:00:00', '已确认', '100004', '2026-05-07 10:10:00', ''),
-             ('100007', 'C003', '2026-11-14 11:25:00', '待确认', None, None, None),
+             ('100007', 'C003', stamp(-1, 11, 25), '待确认', None, None, None),
              ('100008', 'C004', '2026-06-01 08:30:00', '已确认', '100001', '2026-06-02 09:00:00', ''),
-             ('100009', 'C004', '2026-11-18 13:40:00', '待确认', None, None, None),
-             ('100010', 'C005', '2026-11-20 17:00:00', '待确认', None, None, None),
-             ('100001', 'C003', '2026-11-21 09:15:00', '待确认', None, None, None),
+             ('100009', 'C004', stamp(-1, 13, 40), '待确认', None, None, None),
+             ('100010', 'C005', stamp(-1, 17), '待确认', None, None, None),
+             ('100001', 'C003', stamp(-1, 9, 15), '待确认', None, None, None),
              ('100002', 'C006', '2026-09-10 10:20:00', '已确认', '100006', '2026-09-11 09:00:00', '音色条件符合')]
-    notices = [('活动通知', '趣味运动会圆满结束', '感谢各位职工的参与，成绩单将在工会网站公示。',
-                '100001', '2026-11-08 18:00:00', 'A00007', 'C004', 1),
-               ('活动通知', '迎新年长跑活动报名中', '25 日 07:30 南校区操场集合，5 公里健康跑。',
-                '100007', '2026-11-20 09:30:00', 'A00005', 'C001', 0),
-               ('社团公告', '敬老志愿服务集合通知', '本月 18 日 09:00 行政楼前集合，请携带工作证。',
-                '100001', '2026-11-21 16:00:00', 'A00004', 'C004', 0),
-               ('活动通知', '乡土中国读书会预告', '本月 12 日 19:00 图书馆报告厅，由文学院教师领读。',
-                '100004', '2026-11-22 10:00:00', 'A00003', 'C003', 0),
+    activity_joins = [
+        ('100001', 'A00001', stamp(-12), '已确认', '已签到', stamp(-10, 16)),
+        ('100001', 'A00004', stamp(-1), '已确认', '未签到', None),
+        ('100003', 'A00001', stamp(-12), '已确认', '已签到', stamp(-10, 16)),
+        ('100004', 'A00003', stamp(-2), '已确认', '未签到', None),
+        ('100006', 'A00003', stamp(-2), '已确认', '未签到', None),
+        ('100008', 'A00004', stamp(-1), '已确认', '未签到', None),
+        ('100009', 'A00004', stamp(-1), '待确认', '未签到', None),
+        ('100002', 'A00002', stamp(-5), '已确认', '已签到', stamp(-3, 9)),
+        ('100001', 'A00007', stamp(-22), '已确认', '请假', None)]
+    notices = [('活动通知', '趣味运动会圆满结束', '感谢各位职工的参与。',
+                '100001', stamp(-20, 18), 'A00007', 'C004', None),
+               ('活动通知', '迎新年长跑活动报名中', '欢迎报名参加五公里健康跑。',
+                '100007', stamp(-1, 9), 'A00005', 'C001', None),
+               ('社团公告', '敬老志愿服务集合通知', '请携带工作证，按时集合。',
+                '100001', stamp(-1, 16), 'A00004', 'C004', None),
+               ('活动通知', '乡土中国读书会预告', '欢迎参加阅读分享。',
+                '100004', stamp(-1, 10), 'A00003', 'C003', None),
                ('审批结果', '入社申请已通过', '您申请加入合唱团已通过审核。',
-                '100006', '2026-09-11 09:05:00', None, 'C006', 1),
-               ('社团公告', '摄影协会影展征稿', '年度影展现面向全校职工征稿，截稿 12 月 30 日。',
-                '100002', '2026-11-23 14:20:00', None, 'C002', 0)]
+                '100006', '2026-09-11 09:05:00', None, 'C006', '100002'),
+               ('社团公告', '摄影协会影展征稿', '欢迎提交校园摄影作品。',
+                '100002', stamp(-1, 14), None, 'C002', None)]
 
-    cur.executemany("INSERT INTO 职工表 VALUES(?,?,?,?,?,?)", emps)
-    cur.executemany("INSERT INTO 社团表 VALUES(?,?,?,?,?,?,?)", clubs)
-    cur.executemany("INSERT INTO 活动表 VALUES(?,?,?,?,?,?,?)", acts)
-    cur.executemany("INSERT INTO 参加表 VALUES(?,?,?,?,?,?,?)", joins)
-    cur.executemany("INSERT INTO 通知表(通知类型,标题,内容,发送人编号,发送时间,活动编号,社团编号,是否已读)"
-                    " VALUES(?,?,?,?,?,?,?,?)", notices)
+    cur.executemany(
+        'INSERT INTO Employee '
+        '(EmpID,EName,EGender,EBirthDate,EDept,EPhone,EEmail,HireDate,EEmployStatus) '
+        'VALUES(?,?,?,?,?,?,?,?,?)',
+        [row[:3] + ('1990-01-01', row[3], row[4], None, '2015-09-01', '在职')
+         for row in emps])
+    cur.executemany(
+        'INSERT INTO Club VALUES(?,?,?,?,?,?,?,?,?)',
+        [row[:5] + ('2020-09-01', row[5], row[6], '正常') for row in clubs])
+    cur.executemany('INSERT INTO JoinClub VALUES(?,?,?,?,?,?,?)', joins)
+    cur.executemany('INSERT INTO Activity VALUES(?,?,?,?,?,?,?,?,?,?)', acts)
+    cur.executemany('INSERT INTO JoinActivity VALUES(?,?,?,?,?,?)', activity_joins)
+    cur.executemany(
+        'INSERT INTO Notice(NoticeType,NTitle,NContent,SenderID,SendTime,ActID,ClubID,ReceiverID)'
+        ' VALUES(?,?,?,?,?,?,?,?)', notices)
     conn.commit()
     conn.close()
 

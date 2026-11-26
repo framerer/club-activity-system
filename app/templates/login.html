@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% if change_mode %}修改密码{% else %}账号登录{% endif %} · 职工社团活动管理系统</title>
+  <link href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}" rel="stylesheet">
+  <style>
+    :root {
+      --navy: #102a43;
+      --blue: #2457d6;
+      --blue-dark: #173e9c;
+      --paper: #f3f6fb;
+      --ink: #172b4d;
+      --muted: #6b7c93;
+      --line: #dce4ef;
+      --yellow: #f4c44e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      color: var(--ink);
+      background: var(--paper);
+      font-family: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    }
+    button, input { font: inherit; }
+    .auth-shell { min-height: 100vh; display: grid; grid-template-columns: minmax(360px, 46%) 1fr; }
+    .story-panel {
+      position: relative;
+      overflow: hidden;
+      padding: 46px 54px;
+      color: #fff;
+      background: var(--navy);
+      display: flex;
+      flex-direction: column;
+    }
+    .story-panel::before {
+      content: "";
+      position: absolute;
+      width: 420px;
+      height: 420px;
+      right: -190px;
+      top: 90px;
+      border: 1px solid rgba(255,255,255,.14);
+      border-radius: 50%;
+      box-shadow: 0 0 0 58px rgba(255,255,255,.035), 0 0 0 116px rgba(255,255,255,.025);
+    }
+    .brand { display: flex; align-items: center; gap: 13px; position: relative; z-index: 1; }
+    .brand-mark {
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      border-radius: 13px;
+      background: var(--yellow);
+      color: var(--navy);
+      font-size: 20px;
+    }
+    .brand strong { display: block; font-size: 16px; letter-spacing: .02em; }
+    .brand small { display: block; margin-top: 3px; color: rgba(255,255,255,.55); font-size: 10px; letter-spacing: .18em; }
+    .story-copy { margin: auto 0; position: relative; z-index: 1; max-width: 430px; padding: 70px 0; }
+    .story-kicker { color: var(--yellow); font-size: 12px; font-weight: 700; letter-spacing: .12em; }
+    .story-copy h1 { margin: 18px 0 20px; font-size: clamp(34px, 4vw, 52px); line-height: 1.22; letter-spacing: -.04em; }
+    .story-copy p { margin: 0; max-width: 390px; color: rgba(255,255,255,.68); font-size: 14px; line-height: 1.9; }
+    .story-foot { position: relative; z-index: 1; color: rgba(255,255,255,.45); font-size: 11px; }
+    .form-panel { display: grid; place-items: center; padding: 40px; }
+    .auth-card { width: min(100%, 430px); }
+    .form-heading { margin-bottom: 30px; }
+    .form-heading .step { color: var(--blue); font-size: 12px; font-weight: 700; }
+    .form-heading h2 { margin: 8px 0 9px; font-size: 28px; letter-spacing: -.03em; }
+    .form-heading p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.7; }
+    .field { margin-bottom: 18px; }
+    .field label { display: block; margin-bottom: 8px; font-size: 12px; font-weight: 700; }
+    .input-wrap { position: relative; }
+    .input-wrap i { position: absolute; left: 15px; top: 50%; transform: translateY(-50%); color: #8a9ab0; font-size: 13px; }
+    .input-wrap input {
+      width: 100%;
+      height: 48px;
+      padding: 0 15px 0 42px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      outline: none;
+      color: var(--ink);
+      background: #fff;
+      transition: border-color .16s, box-shadow .16s;
+    }
+    .input-wrap input:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(36,87,214,.10); }
+    .mode-label { margin: 23px 0 9px; font-size: 12px; font-weight: 700; }
+    .mode-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .mode-option { position: relative; min-width: 0; cursor: pointer; }
+    .mode-option input { position: absolute; width: 1px; height: 1px; margin: 0; opacity: 0; pointer-events: none; }
+    .mode-box {
+      display: block;
+      min-width: 0;
+      min-height: 74px;
+      padding: 13px 14px;
+      border: 1px solid var(--line);
+      border-radius: 11px;
+      background: #fff;
+      transition: .16s;
+    }
+    .mode-box i { color: var(--blue); margin-right: 6px; }
+    .mode-box strong { display: block; font-size: 13px; }
+    .mode-box small { display: block; margin-top: 5px; color: var(--muted); font-size: 11px; line-height: 1.5; overflow-wrap: anywhere; }
+    .mode-option input:checked + .mode-box { border-color: var(--blue); background: #eef3ff; box-shadow: inset 0 0 0 1px var(--blue); }
+    .mode-option input:focus-visible + .mode-box { outline: none; box-shadow: inset 0 0 0 3px rgba(36,87,214,.25); }
+    .default-note {
+      display: flex;
+      gap: 9px;
+      margin: 18px 0;
+      padding: 11px 13px;
+      border-radius: 9px;
+      color: #72510b;
+      background: #fff7dc;
+      font-size: 11.5px;
+      line-height: 1.6;
+    }
+    .default-note code { font-weight: 800; letter-spacing: .08em; }
+    .submit-btn {
+      width: 100%;
+      height: 48px;
+      border: 0;
+      border-radius: 10px;
+      color: #fff;
+      background: var(--blue);
+      font-weight: 700;
+      cursor: pointer;
+      transition: background .16s, transform .16s;
+    }
+    .submit-btn:hover { background: var(--blue-dark); }
+    .submit-btn:active { transform: translateY(1px); }
+    .submit-btn:disabled { opacity: .65; cursor: wait; }
+    .form-error { display: none; margin-bottom: 16px; padding: 11px 13px; border-radius: 9px; color: #a61b29; background: #ffeaec; font-size: 12px; }
+    .form-error.show { display: block; }
+    @media (max-width: 800px) {
+      .auth-shell { grid-template-columns: 1fr; }
+      .story-panel { min-height: 220px; padding: 28px 30px; }
+      .story-copy { padding: 34px 0 8px; }
+      .story-copy h1 { font-size: 32px; margin: 10px 0; }
+      .story-copy p, .story-foot { display: none; }
+      .form-panel { padding: 34px 24px 46px; }
+    }
+    @media (max-width: 480px) {
+      .story-panel { min-height: 0; padding: 24px 22px 28px; }
+      .brand-mark { width: 40px; height: 40px; }
+      .brand strong { font-size: 15px; }
+      .story-copy { padding: 24px 0 0; }
+      .story-copy h1 { font-size: 30px; line-height: 1.25; }
+      .form-panel { padding: 28px 20px 40px; }
+      .form-heading { margin-bottom: 24px; }
+      .form-heading h2 { font-size: 26px; }
+      .mode-grid { grid-template-columns: 1fr; gap: 9px; }
+      .mode-box { min-height: 62px; display: grid; grid-template-columns: 24px 1fr; column-gap: 9px; align-items: center; padding: 11px 14px; }
+      .mode-box i { grid-column: 1; grid-row: 1 / 3; margin: 0; font-size: 17px; text-align: center; }
+      .mode-box strong, .mode-box small { grid-column: 2; }
+      .mode-box small { margin-top: 2px; }
+      .default-note { align-items: flex-start; }
+    }
+  </style>
+</head>
+<body>
+  <main class="auth-shell">
+    <section class="story-panel" aria-label="系统介绍">
+      <div class="brand">
+        <span class="brand-mark"><i class="fa-solid fa-people-group"></i></span>
+        <span><strong>职工社团活动管理系统</strong><small>CLUB ACTIVITY SYSTEM</small></span>
+      </div>
+      <div class="story-copy">
+        <div class="story-kicker">同一个系统，各司其职</div>
+        <h1>让每一次参与，<br>都有清晰的归属。</h1>
+        <p>职工报名活动、申请社团；负责人处理本社团事务；系统管理员维护全局数据。权限在服务端校验，数据范围清晰可控。</p>
+      </div>
+      <div class="story-foot">Flask + SQL Server · 角色与社团范围权限控制</div>
+    </section>
+
+    <section class="form-panel">
+      <div class="auth-card">
+        {% if change_mode %}
+        <form id="authForm" novalidate>
+          <div class="form-heading">
+            <div class="step">账号安全</div>
+            <h2>修改密码</h2>
+            <p>可自行修改登录密码，新密码需为 8—64 位。</p>
+          </div>
+          <div class="form-error" id="formError" role="alert"></div>
+          <div class="field">
+            <label for="currentPassword">当前密码</label>
+            <div class="input-wrap"><i class="fa-solid fa-lock"></i>
+              <input id="currentPassword" name="currentPassword" type="password" autocomplete="current-password" maxlength="128" required placeholder="输入当前密码">
+            </div>
+          </div>
+          <div class="field">
+            <label for="newPassword">新密码</label>
+            <div class="input-wrap"><i class="fa-solid fa-key"></i>
+              <input id="newPassword" name="newPassword" type="password" autocomplete="new-password" minlength="8" maxlength="64" required placeholder="至少 8 位">
+            </div>
+          </div>
+          <div class="field">
+            <label for="confirmPassword">确认新密码</label>
+            <div class="input-wrap"><i class="fa-solid fa-check-double"></i>
+              <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" minlength="8" maxlength="64" required placeholder="再次输入新密码">
+            </div>
+          </div>
+          <button class="submit-btn" id="submitBtn" type="submit">保存新密码</button>
+        </form>
+        {% else %}
+        <form id="authForm" novalidate>
+          <div class="form-heading">
+            <div class="step">欢迎回来</div>
+            <h2>账号登录</h2>
+            <p>使用职工号和密码登录，并选择要进入的工作台。</p>
+          </div>
+          <div class="form-error" id="formError" role="alert"></div>
+          <div class="field">
+            <label for="empId">职工号</label>
+            <div class="input-wrap"><i class="fa-regular fa-id-badge"></i>
+              <input id="empId" name="empId" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" autocomplete="username" required placeholder="6 位数字职工号">
+            </div>
+          </div>
+          <div class="field">
+            <label for="password">密码</label>
+            <div class="input-wrap"><i class="fa-solid fa-lock"></i>
+              <input id="password" name="password" type="password" autocomplete="current-password" maxlength="128" required placeholder="输入登录密码">
+            </div>
+          </div>
+          <div class="mode-label">登录入口</div>
+          <div class="mode-grid">
+            <label class="mode-option">
+              <input type="radio" name="mode" value="employee" checked>
+              <span class="mode-box"><strong><i class="fa-regular fa-user"></i>职工端</strong><small>报名活动、申请与退出社团</small></span>
+            </label>
+            <label class="mode-option">
+              <input type="radio" name="mode" value="admin">
+              <span class="mode-box"><strong><i class="fa-solid fa-user-shield"></i>管理端</strong><small>负责人或系统管理员登录</small></span>
+            </label>
+          </div>
+          <div class="default-note"><i class="fa-solid fa-circle-info mt-1"></i>
+            <span>初始密码为 <code>{{ default_password }}</code>，可直接登录。</span>
+          </div>
+          <button class="submit-btn" id="submitBtn" type="submit">登录</button>
+        </form>
+        {% endif %}
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const form = document.getElementById('authForm');
+    const errorBox = document.getElementById('formError');
+    const submitBtn = document.getElementById('submitBtn');
+    const changeMode = {{ 'true' if change_mode else 'false' }};
+
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      errorBox.classList.remove('show');
+      if (!form.reportValidity()) return;
+      const payload = changeMode ? {
+        currentPassword: document.getElementById('currentPassword').value,
+        newPassword: document.getElementById('newPassword').value,
+        confirmPassword: document.getElementById('confirmPassword').value
+      } : {
+        empId: document.getElementById('empId').value.trim(),
+        password: document.getElementById('password').value,
+        mode: form.querySelector('input[name="mode"]:checked').value
+      };
+      submitBtn.disabled = true;
+      submitBtn.textContent = changeMode ? '保存中…' : '登录中…';
+      try {
+        const response = await fetch(changeMode ? '/api/auth/change-password' : '/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(payload)
+        });
+        const result = await response.json();
+        if (result.code !== 0) throw new Error(result.message || '操作失败');
+        window.location.assign(result.data.redirect);
+      } catch (error) {
+        errorBox.textContent = error.message;
+        errorBox.classList.add('show');
+        submitBtn.disabled = false;
+        submitBtn.textContent = changeMode ? '保存新密码' : '登录';
+      }
+    });
+  </script>
+</body>
+</html>

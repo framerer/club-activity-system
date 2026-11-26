@@ -6,9 +6,9 @@
   <title>职工社团活动管理系统</title>
 
   <!-- Bootstrap 5 -->
-  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="{{ url_for('static', filename='vendor/bootstrap/css/bootstrap.min.css') }}" rel="stylesheet">
   <!-- FontAwesome 6 -->
-  <link href="https://cdn.jsdelivr.net/npm/@fortawesome/fontawesome-free@6.5.1/css/all.min.css" rel="stylesheet">
+  <link href="{{ url_for('static', filename='vendor/fontawesome/css/all.min.css') }}" rel="stylesheet">
 
   <style>
     /* ===================== 全局设计变量 ===================== */
@@ -81,7 +81,7 @@
     .sidebar-foot { padding: 14px 18px; font-size: 11px; opacity: .6; border-top: 1px solid rgba(255,255,255,.15); }
 
     /* ===================== 右侧内容区 ===================== */
-    .main { margin-left: var(--sidebar-w); min-height: 100vh; }
+    .main { margin-left: var(--sidebar-w); min-width: 0; min-height: 100vh; }
 
     .topbar {
       background: #fff; padding: 16px 26px;
@@ -117,6 +117,7 @@
     /* 统计卡片 */
     .stat-card {
       position: relative; overflow: hidden; padding: 20px;
+      width: 100%; border: 0; text-align: left; color: inherit; cursor: pointer;
       transition: transform .22s ease, box-shadow .22s ease;
     }
     .stat-card:hover { transform: translateY(-4px); box-shadow: var(--card-shadow-hover); }
@@ -158,6 +159,10 @@
 
     /* ===================== 表格 ===================== */
     .table-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 14px 20px; }
+    .table-responsive { max-width: 100%; }
+    #view-activities .table { min-width: 1050px; }
+    #view-employees .table { min-width: 980px; }
+    #view-activities .table-toolbar > * { min-width: 0; }
     .seg { display: inline-flex; background: #eef2f8; border-radius: 10px; padding: 3px; }
     .seg button {
       border: 0; background: transparent; padding: 6px 15px; border-radius: 8px;
@@ -258,11 +263,26 @@
       </a>
     </li>
     <li>
+      <a class="nav-item-link" data-view="activities">
+        <i class="fa-regular fa-calendar-days"></i><span>活动管理</span>
+      </a>
+    </li>
+    <li>
+      <a class="nav-item-link" data-view="employees" data-admin-only>
+        <i class="fa-solid fa-user-plus"></i><span>职工管理</span>
+      </a>
+    </li>
+    <li>
       <a class="nav-item-link" data-view="stats">
         <i class="fa-solid fa-chart-pie"></i><span>数据统计</span>
       </a>
     </li>
     <li class="group-title">系统</li>
+    <li>
+      <a class="nav-item-link" href="/user">
+        <i class="fa-regular fa-user"></i><span>职工活动端</span>
+      </a>
+    </li>
     <li>
       <a class="nav-item-link" data-view="about">
         <i class="fa-solid fa-circle-info"></i><span>关于本系统</span>
@@ -293,11 +313,12 @@
       <i class="fa-solid fa-arrows-rotate"></i> 刷新数据
     </button>
     <div class="user-chip">
-      <div class="avatar">管</div>
+      <div class="avatar" id="currentUserAvatar">管</div>
       <div class="d-none d-lg-block">
-        <div class="fw-bold" style="font-size:13px">系统管理员</div>
-        <div class="text-muted" style="font-size:11.5px">工会信息中心</div>
+        <div class="fw-bold" style="font-size:13px" id="currentUserName">系统管理员</div>
+        <div class="text-muted" style="font-size:11.5px" id="currentUserRole">工会信息中心</div>
       </div>
+      <button class="btn btn-light btn-sm" id="logoutBtn" title="退出登录"><i class="fa-solid fa-right-from-bracket"></i><span class="d-none d-xl-inline ms-1">退出</span></button>
     </div>
   </header>
 
@@ -392,7 +413,71 @@
       </div>
     </section>
 
-    <!-- ==================== 视图三：数据统计 ==================== -->
+    <!-- ==================== 视图三：活动管理 ==================== -->
+    <section class="view" id="view-activities">
+      <div class="card">
+        <div class="table-toolbar">
+          <div class="seg" id="activityStatusSeg">
+            <button class="on" data-act-status="全部">全部</button>
+            <button data-act-status="报名中">报名中</button>
+            <button data-act-status="进行中">进行中</button>
+            <button data-act-status="已结束">已结束</button>
+            <button data-act-status="已取消">已取消</button>
+          </div>
+          <div class="position-relative" style="max-width:260px">
+            <i class="fa-solid fa-magnifying-glass position-absolute top-50 translate-middle-y ms-3 text-muted small"></i>
+            <input class="form-control form-control-sm ps-5" id="activitySearch"
+                   placeholder="搜索活动、社团或地点" style="border-radius:9px;padding-left:2.1rem">
+          </div>
+          <div style="margin-left:auto" class="d-flex align-items-center gap-2">
+            <span class="text-muted small">共 <b id="activityTotal">0</b> 场</span>
+            <button class="btn btn-primary btn-sm" id="newActivity"><i class="fa-solid fa-plus"></i> 发布活动</button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead><tr>
+              <th>活动</th><th>主办社团</th><th>活动时间</th><th>报名截止</th>
+              <th>报名情况</th><th>状态</th><th class="text-end pe-4">操作</th>
+            </tr></thead>
+            <tbody id="activityTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图四：职工管理 ==================== -->
+    <section class="view" id="view-employees">
+      <div class="card">
+        <div class="table-toolbar">
+          <div class="seg" id="employeeStatusSeg">
+            <button class="on" data-employee-status="全部">全部</button>
+            <button data-employee-status="在职">在职</button>
+            <button data-employee-status="离职">离职</button>
+          </div>
+          <div class="position-relative" style="max-width:280px">
+            <i class="fa-solid fa-magnifying-glass position-absolute top-50 translate-middle-y ms-3 text-muted small"></i>
+            <input class="form-control form-control-sm ps-5" id="employeeSearch"
+                   placeholder="搜索职工号、姓名、部门或电话" style="border-radius:9px;padding-left:2.1rem">
+          </div>
+          <div style="margin-left:auto" class="d-flex align-items-center gap-2">
+            <span class="text-muted small">共 <b id="employeeTotal">0</b> 人</span>
+            <button class="btn btn-primary btn-sm" id="newEmployee"><i class="fa-solid fa-user-plus"></i> 新增职工</button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="table align-middle mb-0">
+            <thead><tr>
+              <th>职工</th><th>性别 / 年龄</th><th>部门</th><th>联系电话</th>
+              <th>邮箱</th><th>入职日期</th><th>状态</th><th class="text-end pe-4">操作</th>
+            </tr></thead>
+            <tbody id="employeeTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图五：数据统计 ==================== -->
     <section class="view" id="view-stats">
       <div class="row g-4">
         <div class="col-xl-6">
@@ -479,12 +564,223 @@
   </div>
 </div>
 
+<!-- ============================ 活动发布 / 编辑 ============================ -->
+<div class="modal fade" id="activityModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content" style="border:none;border-radius:16px">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title fw-bold" id="activityModalTitle">发布活动</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body pt-3">
+        <input type="hidden" id="activityId">
+        <div class="row g-3">
+          <div class="col-md-8">
+            <label class="form-label small fw-bold" for="activityName">活动名称</label>
+            <input class="form-control" id="activityName" maxlength="50" required>
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-bold" for="activityClub">主办社团</label>
+            <select class="form-select" id="activityClub" required></select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-bold" for="activityTime">活动时间</label>
+            <input class="form-control" type="datetime-local" id="activityTime" required>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-bold" for="activityDeadline">报名截止时间</label>
+            <input class="form-control" type="datetime-local" id="activityDeadline">
+          </div>
+          <div class="col-md-8">
+            <label class="form-label small fw-bold" for="activityPlace">活动地点</label>
+            <input class="form-control" id="activityPlace" maxlength="50">
+          </div>
+          <div class="col-md-4">
+            <label class="form-label small fw-bold" for="activityCapacity">人数上限</label>
+            <input class="form-control" type="number" min="1" id="activityCapacity" placeholder="留空为不限人数">
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-bold" for="activityLeader">活动负责人</label>
+            <select class="form-select" id="activityLeader"><option value="">默认使用社团负责人</option></select>
+          </div>
+          <div class="col-md-6">
+            <label class="form-label small fw-bold" for="activityStatus">活动状态</label>
+            <select class="form-select" id="activityStatus">
+              <option>报名中</option><option>进行中</option><option>已结束</option><option>已取消</option>
+            </select>
+          </div>
+          <div class="col-12">
+            <label class="form-label small fw-bold" for="activityDescription">活动说明</label>
+            <textarea class="form-control" id="activityDescription" rows="3" maxlength="200"></textarea>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-primary" id="saveActivity">保存活动</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 报名名单 ============================ -->
+<div class="modal fade" id="rosterModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content" style="border:none;border-radius:16px">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title fw-bold" id="rosterTitle">报名名单</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body pt-3">
+        <div class="table-responsive">
+          <table class="table align-middle">
+            <thead><tr><th>职工</th><th>部门</th><th>报名时间</th><th>报名状态</th><th>出席情况</th></tr></thead>
+            <tbody id="rosterBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 删除活动确认 ============================ -->
+<div class="modal" id="deleteActivityModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border:none;border-radius:16px">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title fw-bold text-danger"><i class="fa-solid fa-triangle-exclamation me-1"></i>确认删除活动</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body pt-3">
+        <div class="bg-light rounded-3 p-3 mb-3">
+          <div class="fw-semibold" id="deleteActivityName">—</div>
+          <div class="small text-muted mt-1" id="deleteActivityMeta">—</div>
+        </div>
+        <p class="mb-0 text-muted small" id="deleteActivityHint">删除后无法恢复。</p>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-danger" id="confirmDeleteActivity">确认删除</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 新增职工 ============================ -->
+<div class="modal" id="employeeModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content" style="border:none;border-radius:16px">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title fw-bold"><i class="fa-solid fa-user-plus text-primary me-1"></i>新增职工</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body pt-3">
+        <form id="employeeForm" novalidate>
+          <div class="row g-3">
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="employeeId">职工号 <span class="text-danger">*</span></label>
+              <input class="form-control" id="employeeId" required maxlength="6" inputmode="numeric" pattern="[0-9]{6}" placeholder="6 位数字">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="employeeName">姓名 <span class="text-danger">*</span></label>
+              <input class="form-control" id="employeeName" required maxlength="20" placeholder="职工姓名">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="employeeGender">性别 <span class="text-danger">*</span></label>
+              <select class="form-select" id="employeeGender" required>
+                <option value="男">男</option><option value="女">女</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="employeeBirth">出生日期 <span class="text-danger">*</span></label>
+              <input class="form-control" id="employeeBirth" type="date" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="employeeHire">入职日期</label>
+              <input class="form-control" id="employeeHire" type="date">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="employeeStatus">在职状态</label>
+              <select class="form-select" id="employeeStatus">
+                <option value="在职">在职</option><option value="离职">离职</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="employeeDept">部门</label>
+              <input class="form-control" id="employeeDept" maxlength="30" placeholder="例如：教务处">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="employeePhone">联系电话</label>
+              <input class="form-control" id="employeePhone" maxlength="20" placeholder="手机或办公电话">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="employeeEmail">邮箱</label>
+              <input class="form-control" id="employeeEmail" type="email" maxlength="50" placeholder="name@example.com">
+            </div>
+          </div>
+          <div class="form-text mt-3">职工号用于登录账号；初始密码为 000000，可直接登录。新增后即可选择职工端或管理端登录（负责人由社团负责人字段决定）。</div>
+        </form>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-primary" id="saveEmployee">保存职工</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 删除职工确认 ============================ -->
+<div class="modal" id="deleteEmployeeModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border:none;border-radius:16px">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title fw-bold text-danger"><i class="fa-solid fa-triangle-exclamation me-1"></i>确认删除职工</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body pt-3">
+        <div class="bg-light rounded-3 p-3 mb-3">
+          <div class="fw-semibold" id="deleteEmployeeName">—</div>
+          <div class="small text-muted mt-1" id="deleteEmployeeMeta">—</div>
+        </div>
+        <p class="mb-0 text-muted small">将永久删除该职工的登录账号与个人资料，无法恢复。若存在社团、报名、审批或通知关联记录，系统会阻止删除并提示先处理相关业务。</p>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-danger" id="confirmDeleteEmployee">确认删除</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 统计明细 ============================ -->
+<div class="modal" id="detailModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content" style="border:none;border-radius:16px">
+      <div class="modal-header border-0 pb-0">
+        <div>
+          <h5 class="modal-title fw-bold" id="detailTitle">统计明细</h5>
+          <div class="small text-muted mt-1" id="detailScope"></div>
+        </div>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body pt-3">
+        <div class="table-responsive">
+          <table class="table align-middle mb-0" style="min-width:720px">
+            <thead><tr id="detailHead"></tr></thead>
+            <tbody id="detailBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- ============================ Toast 容器 ============================ -->
 <div class="toast-container" id="toastContainer" aria-live="polite" aria-atomic="true"></div>
 
 <!-- 依赖脚本 -->
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/echarts@5.4.3/dist/echarts.min.js"></script>
+<script src="{{ url_for('static', filename='vendor/bootstrap/js/bootstrap.bundle.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/echarts/echarts.min.js') }}"></script>
 
 <script>
 /* ============================================================================
@@ -498,7 +794,15 @@ const state = {
   status: '待确认',
   keyword: '',
   pending: 0,
-  rows: []
+  rows: [],
+  activities: [],
+  activityStatus: '全部',
+  activityKeyword: '',
+  employees: [],
+  employeeStatus: '全部',
+  employeeKeyword: '',
+  auth: { role: 'admin', name: '', roleLabel: '', clubs: [] },
+  activityOptions: { clubs: [], employees: [] }
 };
 const pieChart = echarts.init(document.getElementById('pieChart'));
 const barChart = echarts.init(document.getElementById('barChart'));
@@ -546,6 +850,10 @@ async function api(url, options = {}) {
   } catch (e) {
     throw new Error('返回内容不是合法 JSON（HTTP ' + resp.status + '）');
   }
+  if (resp.status === 401) {
+    window.location.assign('/login?next=' + encodeURIComponent(location.pathname + location.hash));
+    throw new Error('登录已失效，请重新登录');
+  }
   if (json.code !== 0) throw new Error(json.message || ('请求失败，HTTP ' + resp.status));
   return json;
 }
@@ -586,13 +894,13 @@ function showToast(message, type = 'success') {
 
 /* ---------------------------- 4. 数据看板 ---------------------------- */
 const CARD_DEFS = [
-  { key: 'clubCount',     label: '累计社团数', unit: '个', icon: 'fa-users-rectangle', grad: 'bg-grad-blue',
-    hint: d => '其中正常运营 ' + d.clubCount + ' 个' },
-  { key: 'employeeCount', label: '总职工数',   unit: '人', icon: 'fa-user-group',      grad: 'bg-grad-green',
-    hint: () => '覆盖全部部门' },
-  { key: 'pendingCount',  label: '待审批人数', unit: '条', icon: 'fa-file-signature',  grad: 'bg-grad-orange',
+  { key: 'clubCount', label: '累计社团数', leaderLabel: '负责社团数', unit: '个', icon: 'fa-users-rectangle', grad: 'bg-grad-blue',
+    hint: d => d.role === 'leader' ? '仅统计本人负责的社团' : '其中正常运营 ' + d.clubCount + ' 个' },
+  { key: 'employeeCount', label: '总职工数', leaderLabel: '社团职工数', unit: '人', icon: 'fa-user-group', grad: 'bg-grad-green',
+    hint: d => d.role === 'leader' ? '仅统计负责社团的已确认成员' : '覆盖全部部门' },
+  { key: 'pendingCount', label: '待审批人数', leaderLabel: '待审批人数', unit: '条', icon: 'fa-file-signature', grad: 'bg-grad-orange',
     hint: d => d.pendingCount > 0 ? '有 ' + d.pendingCount + ' 条申请等待处理' : '全部申请已处理完毕' },
-  { key: 'activityCount', label: '本月活动场次', unit: '场', icon: 'fa-calendar-check', grad: 'bg-grad-purple',
+  { key: 'activityCount', label: '本月活动场次', leaderLabel: '本月活动场次', unit: '场', icon: 'fa-calendar-check', grad: 'bg-grad-purple',
     hint: d => '统计月份 ' + (d.month || '') }
 ];
 
@@ -609,12 +917,13 @@ async function loadDashboard() {
 function renderCards(d) {
   $('#statRow').innerHTML = CARD_DEFS.map(c => `
     <div class="col-6 col-xl-3">
-      <div class="card stat-card">
+      <button type="button" class="card stat-card" data-detail="${c.key}" aria-label="查看${esc(d.role === 'leader' ? c.leaderLabel : c.label)}明细">
         <div class="icon ${c.grad}"><i class="fa-solid ${c.icon}"></i></div>
         <div class="value" data-count="${d[c.key]}">0</div>
-        <div class="label">${c.label}<span class="text-muted ms-1">${c.unit}</span></div>
+        <div class="label">${esc(d.role === 'leader' ? c.leaderLabel : c.label)}<span class="text-muted ms-1">${c.unit}</span></div>
         <div class="trend text-muted"><i class="fa-solid fa-arrow-trend-up text-primary me-1"></i>${esc(c.hint(d))}</div>
-      </div>
+        <div class="small text-primary mt-2"><i class="fa-solid fa-arrow-up-right-from-square me-1"></i>点击查看明细</div>
+      </button>
     </div>`).join('');
   $$('#statRow .value').forEach(countUp);
 }
@@ -655,6 +964,39 @@ function updateNavBadge() {
   b.textContent = state.pending;
   b.style.display = state.pending > 0 ? 'inline-block' : 'none';
 }
+
+const DETAIL_KIND = {
+  clubCount: 'clubs',
+  employeeCount: 'employees',
+  pendingCount: 'pending',
+  activityCount: 'activities'
+};
+
+async function openDashboardDetail(kind) {
+  const modal = bootstrap.Modal.getOrCreateInstance($('#detailModal'));
+  $('#detailTitle').textContent = '统计明细';
+  $('#detailScope').textContent = '正在读取…';
+  $('#detailHead').innerHTML = '';
+  $('#detailBody').innerHTML = '<tr><td><div class="empty-state">正在加载明细</div></td></tr>';
+  modal.show();
+  try {
+    const { data } = await api('/api/admin/dashboard/' + encodeURIComponent(DETAIL_KIND[kind] || kind));
+    $('#detailTitle').textContent = data.title + ' · ' + data.total;
+    $('#detailScope').textContent = '数据范围：' + data.scope;
+    $('#detailHead').innerHTML = data.columns.map(column => `<th>${esc(column.label)}</th>`).join('');
+    $('#detailBody').innerHTML = data.rows.length ? data.rows.map(row => '<tr>' +
+      data.columns.map(column => `<td>${esc(row[column.key] ?? '—')}</td>`).join('') + '</tr>').join('') :
+      `<tr><td colspan="${data.columns.length}"><div class="empty-state"><i class="fa-regular fa-folder-open"></i><div>暂无符合条件的明细数据</div></div></td></tr>`;
+  } catch (err) {
+    $('#detailScope').textContent = '';
+    $('#detailBody').innerHTML = `<tr><td><div class="empty-state text-danger">${esc(err.message)}</div></td></tr>`;
+  }
+}
+
+$('#statRow').addEventListener('click', event => {
+  const button = event.target.closest('button[data-detail]');
+  if (button) openDashboardDetail(button.dataset.detail);
+});
 
 /* ---------------------------- 5. 通知滚动列表 ---------------------------- */
 const NOTICE_ICON = {
@@ -839,8 +1181,7 @@ $('#cmSubmit').addEventListener('click', async () => {
         职工号: row['职工号'],
         社团编号: row['社团编号'],
         结果: result,
-        审批意见: $('#cmRemark').value.trim(),
-        审批人编号: row['负责人编号'] || ''
+        审批意见: $('#cmRemark').value.trim()
       })
     });
     confirmModal.hide();
@@ -855,7 +1196,276 @@ $('#cmSubmit').addEventListener('click', async () => {
   }
 });
 
-/* ---------------------------- 8. 数据统计图表 ---------------------------- */
+/* ---------------------------- 8. 活动管理 ---------------------------- */
+function activityBadge(status) {
+  const map = {
+    '报名中': 'st-pending', '进行中': 'st-accepted',
+    '已结束': 'st-rejected', '已取消': 'st-rejected'
+  };
+  return `<span class="badge ${map[status] || 'st-rejected'}">${esc(status)}</span>`;
+}
+
+async function loadActivityOptions() {
+  if (state.activityOptions.clubs.length) return;
+  const { data } = await api('/api/admin/options');
+  state.activityOptions = data;
+}
+
+async function loadActivities() {
+  const tbody = $('#activityTableBody');
+  tbody.innerHTML = skeletonRows(4);
+  try {
+    const qs = new URLSearchParams({ status: state.activityStatus, keyword: state.activityKeyword });
+    const { data } = await api('/api/admin/activities?' + qs.toString());
+    state.activities = data;
+    $('#activityTotal').textContent = data.length;
+    renderActivities(data);
+  } catch (err) {
+    tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><i class="fa-solid fa-plug-circle-xmark"></i><div>活动加载失败</div></div></td></tr>';
+    showError(err);
+  }
+}
+
+function renderActivities(rows) {
+  const tbody = $('#activityTableBody');
+  if (!rows.length) {
+    tbody.innerHTML = '<tr><td colspan="7"><div class="empty-state"><i class="fa-regular fa-calendar-xmark"></i><div>暂无符合条件的活动</div><div class="small mt-1">点击“发布活动”创建第一场活动</div></div></td></tr>';
+    return;
+  }
+  tbody.innerHTML = rows.map(a => {
+    const capacity = a.capacity === null ? '不限人数' : `${a.enrolled} / ${a.capacity} 人`;
+    const pending = a.pending ? `<div class="small text-muted">另有 ${a.pending} 人待确认</div>` : '';
+    return `<tr>
+      <td><div class="fw-semibold">${esc(a.name)}</div><div class="small text-muted">${esc(a.id)} · ${esc(a.place || '地点待定')}</div></td>
+      <td><div>${esc(a.club)}</div><div class="small text-muted">${esc(a.type)} · ${esc(a.leader || '负责人待定')}</div></td>
+      <td><div>${esc(String(a.time).slice(0, 16))}</div></td>
+      <td><div>${a.deadline ? esc(String(a.deadline).slice(0, 16)) : '不限'}</div></td>
+      <td><div class="fw-semibold">${capacity}</div>${pending}</td>
+      <td>${activityBadge(a.status)}</td>
+      <td class="text-end pe-4" style="white-space:nowrap">
+        <button class="btn-ghost" data-roster="${esc(a.id)}"><i class="fa-solid fa-users me-1"></i>名单</button>
+        <button class="btn-ghost" data-edit="${esc(a.id)}"><i class="fa-solid fa-pen me-1"></i>编辑</button>
+        <button class="btn-ghost text-danger" data-delete="${esc(a.id)}"><i class="fa-solid fa-trash-can me-1"></i>删除</button>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+function localDateTime(value) {
+  return value ? String(value).slice(0, 16) : '';
+}
+
+async function openActivityForm(id) {
+  try {
+    await loadActivityOptions();
+    const activity = id ? state.activities.find(a => a.id === id) : null;
+    $('#activityModalTitle').textContent = activity ? '编辑活动' : '发布活动';
+    $('#activityId').value = activity ? activity.id : '';
+    $('#activityName').value = activity ? activity.name : '';
+    $('#activityClub').innerHTML = state.activityOptions.clubs.map(c =>
+      `<option value="${esc(c.id)}">${esc(c.name)} · ${esc(c.type)}</option>`).join('');
+    $('#activityClub').value = activity ? activity.clubId : (state.activityOptions.clubs[0]?.id || '');
+    $('#activityLeader').innerHTML = '<option value="">默认使用社团负责人</option>' + state.activityOptions.employees.map(e =>
+      `<option value="${esc(e.id)}">${esc(e.name)} · ${esc(e.dept)}</option>`).join('');
+    $('#activityLeader').value = activity ? (activity.leaderId || '') : '';
+    const defaultTime = new Date(Date.now() + 7 * 86400000);
+    defaultTime.setMinutes(0, 0, 0);
+    const defaultDeadline = new Date(Date.now() + 3 * 86400000);
+    defaultDeadline.setMinutes(0, 0, 0);
+    const toLocal = date => {
+      const p = n => String(n).padStart(2, '0');
+      return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}T${p(date.getHours())}:${p(date.getMinutes())}`;
+    };
+    $('#activityTime').value = activity ? localDateTime(activity.time) : toLocal(defaultTime);
+    $('#activityDeadline').value = activity ? localDateTime(activity.deadline) : toLocal(defaultDeadline);
+    $('#activityPlace').value = activity ? (activity.place || '') : '';
+    $('#activityCapacity').value = activity && activity.capacity !== null ? activity.capacity : '';
+    $('#activityStatus').value = activity ? activity.status : '报名中';
+    $('#activityDescription').value = activity ? (activity.description || '') : '';
+    bootstrap.Modal.getOrCreateInstance($('#activityModal')).show();
+  } catch (err) { showError(err); }
+}
+
+$('#activityClub').addEventListener('change', () => {
+  const club = state.activityOptions.clubs.find(c => c.id === $('#activityClub').value);
+  $('#activityLeader').value = club ? club.leaderId : '';
+});
+
+$('#saveActivity').addEventListener('click', async () => {
+  const id = $('#activityId').value;
+  const payload = {
+    name: $('#activityName').value.trim(), clubId: $('#activityClub').value,
+    leaderId: $('#activityLeader').value, time: $('#activityTime').value,
+    deadline: $('#activityDeadline').value, place: $('#activityPlace').value.trim(),
+    capacity: $('#activityCapacity').value, status: $('#activityStatus').value,
+    description: $('#activityDescription').value.trim()
+  };
+  const btn = $('#saveActivity');
+  btn.disabled = true;
+  try {
+    await api(id ? '/api/admin/activities/' + encodeURIComponent(id) : '/api/admin/activities', {
+      method: id ? 'PUT' : 'POST', body: JSON.stringify(payload)
+    });
+    bootstrap.Modal.getInstance($('#activityModal')).hide();
+    showToast(id ? '活动已更新' : '活动发布成功', 'success');
+    await Promise.all([loadActivities(), loadNotices()]);
+  } catch (err) { showToast(err.message, 'error'); }
+  finally { btn.disabled = false; }
+});
+
+async function openRoster(id) {
+  try {
+    const { data } = await api('/api/admin/activities/' + encodeURIComponent(id) + '/enrollments');
+    $('#rosterTitle').textContent = `${data.activity.name} · 报名名单（${data.enrollments.length}）`;
+    $('#rosterBody').innerHTML = data.enrollments.length ? data.enrollments.map(r => `<tr>
+      <td><div class="fw-semibold">${esc(r.name)}</div><div class="small text-muted">${esc(r.id)}</div></td>
+      <td>${esc(r.dept)}</td><td>${esc(String(r.enrollTime).slice(0, 16))}</td>
+      <td>${BADGE[r.status] || `<span class="badge st-rejected">${esc(r.status)}</span>`}</td>
+      <td>${esc(r.attendStatus)}</td>
+    </tr>`).join('') : '<tr><td colspan="5"><div class="empty-state"><i class="fa-regular fa-folder-open"></i><div>暂无报名记录</div></div></td></tr>';
+    bootstrap.Modal.getOrCreateInstance($('#rosterModal')).show();
+  } catch (err) { showError(err); }
+}
+
+let deleteActivityTarget = null;
+const deleteActivityModal = bootstrap.Modal.getOrCreateInstance($('#deleteActivityModal'));
+
+function openDeleteActivity(id) {
+  const activity = state.activities.find(a => a.id === id);
+  if (!activity) return;
+  deleteActivityTarget = activity;
+  const enrollments = Number(activity.enrolled || 0) + Number(activity.pending || 0);
+  $('#deleteActivityName').textContent = activity.name;
+  $('#deleteActivityMeta').textContent = `${activity.id} · ${activity.club} · ${String(activity.time).slice(0, 16)}`;
+  $('#deleteActivityHint').textContent = `删除后无法恢复，将同时删除 ${enrollments} 条报名记录和该活动的关联通知。`;
+  deleteActivityModal.show();
+}
+
+$('#confirmDeleteActivity').addEventListener('click', async () => {
+  if (!deleteActivityTarget) return;
+  const btn = $('#confirmDeleteActivity');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>删除中';
+  try {
+    await api('/api/admin/activities/' + encodeURIComponent(deleteActivityTarget.id), { method: 'DELETE' });
+    deleteActivityModal.hide();
+    deleteActivityTarget = null;
+    showToast('活动已删除', 'success');
+    await Promise.all([loadActivities(), loadDashboard(), loadNotices()]);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '确认删除';
+  }
+});
+
+/* ---------------------------- 9. 职工管理 ---------------------------- */
+async function loadEmployees() {
+  const tbody = $('#employeeTableBody');
+  tbody.innerHTML = skeletonRows(4);
+  try {
+    const qs = new URLSearchParams({ status: state.employeeStatus, keyword: state.employeeKeyword });
+    const { data } = await api('/api/admin/employees?' + qs.toString());
+    state.employees = data;
+    $('#employeeTotal').textContent = data.length;
+    if (!data.length) {
+      tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state"><i class="fa-regular fa-user"></i><div>暂无符合条件的职工</div><div class="small mt-1">点击“新增职工”添加第一位职工</div></div></td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.map(e => `<tr>
+      <td><div class="fw-semibold">${esc(e.name)}</div><div class="small text-muted">${esc(e.id)}</div></td>
+      <td>${esc(e.gender)} <span class="text-muted">/ ${Number(e.age)} 岁</span></td>
+      <td>${esc(e.dept || '—')}</td>
+      <td>${esc(e.phone || '—')}</td>
+      <td>${esc(e.email || '—')}</td>
+      <td>${esc(e.hireDate || '—')}</td>
+      <td><span class="badge ${e.status === '在职' ? 'st-accepted' : 'st-rejected'}">${esc(e.status)}</span></td>
+      <td class="text-end pe-4">${String(e.id) === String(state.auth.id)
+        ? '<button class="btn btn-sm btn-light" disabled title="不能删除当前登录账号">当前账号</button>'
+        : `<button class="btn btn-sm btn-outline-danger" data-delete-employee="${esc(e.id)}" title="删除职工"><i class="fa-solid fa-trash-can"></i> 删除</button>`}</td>
+    </tr>`).join('');
+  } catch (err) {
+    tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state"><i class="fa-solid fa-plug-circle-xmark"></i><div>职工加载失败</div></div></td></tr>';
+    showError(err);
+  }
+}
+
+let deleteEmployeeTarget = null;
+const deleteEmployeeModal = bootstrap.Modal.getOrCreateInstance($('#deleteEmployeeModal'));
+
+function openDeleteEmployee(id) {
+  const employee = state.employees.find(e => String(e.id) === String(id));
+  if (!employee || String(employee.id) === String(state.auth.id)) return;
+  deleteEmployeeTarget = employee;
+  $('#deleteEmployeeName').textContent = employee.name;
+  $('#deleteEmployeeMeta').textContent = `职工号 ${employee.id} · ${employee.dept || '未设置部门'} · ${employee.status}`;
+  deleteEmployeeModal.show();
+}
+
+$('#confirmDeleteEmployee').addEventListener('click', async () => {
+  if (!deleteEmployeeTarget) return;
+  const btn = $('#confirmDeleteEmployee');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>删除中';
+  try {
+    await api('/api/admin/employees/' + encodeURIComponent(deleteEmployeeTarget.id), { method: 'DELETE' });
+    deleteEmployeeModal.hide();
+    deleteEmployeeTarget = null;
+    state.activityOptions.employees = [];
+    showToast('职工已删除', 'success');
+    await Promise.all([loadEmployees(), loadDashboard()]);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '确认删除';
+  }
+});
+
+function inputDate(date) {
+  const p = n => String(n).padStart(2, '0');
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`;
+}
+
+function openEmployeeForm() {
+  $('#employeeForm').reset();
+  $('#employeeGender').value = '男';
+  $('#employeeStatus').value = '在职';
+  const today = new Date();
+  const adult = new Date(today.getFullYear() - 18, today.getMonth(), today.getDate());
+  $('#employeeBirth').max = inputDate(adult);
+  $('#employeeHire').max = inputDate(today);
+  bootstrap.Modal.getOrCreateInstance($('#employeeModal')).show();
+}
+
+$('#saveEmployee').addEventListener('click', async () => {
+  if (!$('#employeeForm').reportValidity()) return;
+  const payload = {
+    empId: $('#employeeId').value.trim(), name: $('#employeeName').value.trim(),
+    gender: $('#employeeGender').value, birthDate: $('#employeeBirth').value,
+    dept: $('#employeeDept').value.trim(), phone: $('#employeePhone').value.trim(),
+    email: $('#employeeEmail').value.trim(), hireDate: $('#employeeHire').value,
+    status: $('#employeeStatus').value
+  };
+  const btn = $('#saveEmployee');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>保存中';
+  try {
+    await api('/api/admin/employees', { method: 'POST', body: JSON.stringify(payload) });
+    bootstrap.Modal.getInstance($('#employeeModal')).hide();
+    state.activityOptions.employees = [];
+    showToast('职工新增成功', 'success');
+    await Promise.all([loadEmployees(), loadDashboard()]);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '保存职工';
+  }
+});
+
+/* ---------------------------- 10. 数据统计图表 ---------------------------- */
 async function loadStats() {
   try {
     const { data } = await api('/api/stats');
@@ -918,11 +1528,22 @@ window.addEventListener('resize', () => { pieChart.resize(); barChart.resize(); 
 const VIEW_META = {
   dashboard: { title: '系统概览', sub: '实时掌握社团、职工与活动的整体运行情况', loader: null },
   approve:   { title: '入社审批', sub: '社团负责人对职工入社申请进行确认或拒绝', loader: () => loadApplications() },
+  activities: { title: '活动管理', sub: '发布、编辑或删除活动，并查看职工报名名单', loader: () => loadActivities() },
+  employees: { title: '职工管理', sub: '查询、新增职工身份，或删除无关联记录的职工', loader: () => loadEmployees() },
   stats:     { title: '数据统计', sub: '各社团成员规模与活动组织情况可视化', loader: () => loadStats() },
   about:     { title: '关于本系统', sub: '技术栈与设计说明', loader: null }
 };
 
+function applyAuthUI(user) {
+  state.auth = user;
+  $$('[data-admin-only]').forEach(item => { item.style.display = user.role === 'admin' ? '' : 'none'; });
+  $('#currentUserName').textContent = user.name + ' · ' + user.id;
+  $('#currentUserRole').textContent = user.roleLabel + (user.clubs.length ? '｜' + user.clubs.map(c => c.name).join('、') : '');
+  $('#currentUserAvatar').textContent = (user.name || '用').slice(0, 1);
+}
+
 function switchView(name) {
+  if (name === 'employees' && state.auth.role !== 'admin') name = 'dashboard';
   if (!VIEW_META[name]) name = 'dashboard';
   state.view = name;
   $$('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + name));
@@ -955,6 +1576,50 @@ $('#searchInput').addEventListener('input', e => {
 });
 
 $('#appRefresh').addEventListener('click', () => { loadApplications(); showToast('列表已刷新', 'info'); });
+$('#newActivity').addEventListener('click', () => openActivityForm());
+$('#activityStatusSeg').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-act-status]');
+  if (!btn) return;
+  $$('#activityStatusSeg button').forEach(b => b.classList.toggle('on', b === btn));
+  state.activityStatus = btn.dataset.actStatus;
+  loadActivities();
+});
+let activitySearchTimer = null;
+$('#activitySearch').addEventListener('input', e => {
+  clearTimeout(activitySearchTimer);
+  activitySearchTimer = setTimeout(() => {
+    state.activityKeyword = e.target.value.trim();
+    loadActivities();
+  }, 300);
+});
+$('#activityTableBody').addEventListener('click', e => {
+  const edit = e.target.closest('button[data-edit]');
+  const roster = e.target.closest('button[data-roster]');
+  const remove = e.target.closest('button[data-delete]');
+  if (edit) openActivityForm(edit.dataset.edit);
+  if (roster) openRoster(roster.dataset.roster);
+  if (remove) openDeleteActivity(remove.dataset.delete);
+});
+$('#newEmployee').addEventListener('click', openEmployeeForm);
+$('#employeeTableBody').addEventListener('click', e => {
+  const remove = e.target.closest('button[data-delete-employee]');
+  if (remove) openDeleteEmployee(remove.dataset.deleteEmployee);
+});
+$('#employeeStatusSeg').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-employee-status]');
+  if (!btn) return;
+  $$('#employeeStatusSeg button').forEach(b => b.classList.toggle('on', b === btn));
+  state.employeeStatus = btn.dataset.employeeStatus;
+  loadEmployees();
+});
+let employeeSearchTimer = null;
+$('#employeeSearch').addEventListener('input', e => {
+  clearTimeout(employeeSearchTimer);
+  employeeSearchTimer = setTimeout(() => {
+    state.employeeKeyword = e.target.value.trim();
+    loadEmployees();
+  }, 300);
+});
 $('#noticeRefresh').addEventListener('click', () => { loadNotices(); showToast('通知已刷新', 'info'); });
 $('#globalRefresh').addEventListener('click', async () => {
   const btn = $('#globalRefresh');
@@ -962,6 +1627,8 @@ $('#globalRefresh').addEventListener('click', async () => {
   btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>刷新中';
   await Promise.all([loadDashboard(), loadNotices()]);
   if (state.view === 'approve') loadApplications();
+  if (state.view === 'activities') loadActivities();
+  if (state.view === 'employees') loadEmployees();
   if (state.view === 'stats') loadStats();
   btn.disabled = false;
   btn.innerHTML = '<i class="fa-solid fa-arrows-rotate"></i> 刷新数据';
@@ -972,6 +1639,12 @@ $$('[data-goto]').forEach(b => b.addEventListener('click', () => switchView(b.da
 $$('.nav-item-link[data-view]').forEach(a =>
   a.addEventListener('click', () => switchView(a.dataset.view)));
 $('#menuBtn').addEventListener('click', () => $('#sidebar').classList.toggle('show'));
+$('#logoutBtn').addEventListener('click', async () => {
+  try {
+    await api('/api/auth/logout', { method: 'POST' });
+    window.location.assign('/login');
+  } catch (err) { showToast(err.message, 'error'); }
+});
 
 /* 悬停暂停自动滚动 */
 $('#noticeScroll').addEventListener('mouseenter', () => (noticePaused = true));
@@ -987,7 +1660,14 @@ function tickClock() {
 setInterval(tickClock, 1000); tickClock();
 
 /* 启动：先拉看板与通知，再按 URL hash 恢复视图 */
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
+  try {
+    const { data } = await api('/api/auth/me');
+    applyAuthUI(data);
+  } catch (err) {
+    showError(err);
+    return;
+  }
   loadDashboard();
   loadNotices();
   switchView((location.hash || '#dashboard').slice(1));
