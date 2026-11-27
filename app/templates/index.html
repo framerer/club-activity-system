@@ -268,6 +268,11 @@
       </a>
     </li>
     <li>
+      <a class="nav-item-link" data-view="clubs" data-admin-only>
+        <i class="fa-solid fa-people-roof"></i><span>社团管理</span>
+      </a>
+    </li>
+    <li>
       <a class="nav-item-link" data-view="employees" data-admin-only>
         <i class="fa-solid fa-user-plus"></i><span>职工管理</span>
       </a>
@@ -446,7 +451,44 @@
       </div>
     </section>
 
-    <!-- ==================== 视图四：职工管理 ==================== -->
+    <!-- ==================== 视图四：社团管理 ==================== -->
+    <section class="view" id="view-clubs">
+      <div class="card">
+        <div class="table-toolbar">
+          <div class="seg" id="clubStatusSeg">
+            <button class="on" data-club-status="全部">全部</button>
+            <button data-club-status="正常">正常</button>
+            <button data-club-status="解散">已解散</button>
+          </div>
+          <select class="form-select form-select-sm" id="clubTypeFilter" style="max-width:130px" aria-label="按社团类别筛选">
+            <option value="全部">全部类别</option>
+            <option value="体育类">体育类</option><option value="文艺类">文艺类</option>
+            <option value="学术类">学术类</option><option value="公益类">公益类</option>
+            <option value="其他">其他</option>
+          </select>
+          <div class="position-relative" style="max-width:260px">
+            <i class="fa-solid fa-magnifying-glass position-absolute top-50 translate-middle-y ms-3 text-muted small"></i>
+            <input class="form-control form-control-sm ps-5" id="clubSearch"
+                   placeholder="搜索编号、社团、地点或负责人" style="border-radius:9px;padding-left:2.1rem">
+          </div>
+          <div style="margin-left:auto" class="d-flex align-items-center gap-2">
+            <span class="text-muted small">共 <b id="clubTotal">0</b> 个</span>
+            <button class="btn btn-primary btn-sm" id="newClub"><i class="fa-solid fa-plus"></i> 新增社团</button>
+          </div>
+        </div>
+        <div class="table-responsive">
+          <table class="table align-middle mb-0" style="min-width:960px">
+            <thead><tr>
+              <th>社团</th><th>类别</th><th>负责人</th><th>活动地点</th>
+              <th>成员 / 待审批</th><th>活动</th><th>状态</th><th class="text-end pe-4">操作</th>
+            </tr></thead>
+            <tbody id="clubTableBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 视图五：职工管理 ==================== -->
     <section class="view" id="view-employees">
       <div class="card">
         <div class="table-toolbar">
@@ -634,7 +676,7 @@
       <div class="modal-body pt-3">
         <div class="table-responsive">
           <table class="table align-middle">
-            <thead><tr><th>职工</th><th>部门</th><th>报名时间</th><th>报名状态</th><th>出席情况</th></tr></thead>
+            <thead><tr><th>职工</th><th>部门</th><th>报名时间</th><th>报名状态</th><th>出席情况</th><th>考勤操作</th></tr></thead>
             <tbody id="rosterBody"></tbody>
           </table>
         </div>
@@ -661,6 +703,89 @@
       <div class="modal-footer border-0">
         <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
         <button type="button" class="btn btn-danger" id="confirmDeleteActivity">确认删除</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 新增社团 ============================ -->
+<div class="modal" id="clubModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-content" style="border:none;border-radius:16px">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title fw-bold"><i class="fa-solid fa-people-roof text-primary me-1"></i>新增社团</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body pt-3">
+        <form id="clubForm" novalidate>
+          <div class="row g-3">
+            <div class="col-md-3">
+              <label class="form-label small fw-bold" for="clubId">社团编号 <span class="text-danger">*</span></label>
+              <input class="form-control" id="clubId" required maxlength="4" pattern="C[0-9]{3}" placeholder="C001">
+            </div>
+            <div class="col-md-5">
+              <label class="form-label small fw-bold" for="clubName">社团名称 <span class="text-danger">*</span></label>
+              <input class="form-control" id="clubName" required maxlength="30" placeholder="例如：羽毛球社">
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="clubType">社团类别 <span class="text-danger">*</span></label>
+              <select class="form-select" id="clubType" required>
+                <option value="体育类">体育类</option><option value="文艺类">文艺类</option>
+                <option value="学术类">学术类</option><option value="公益类">公益类</option>
+                <option value="其他">其他</option>
+              </select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="clubLeader">负责人 <span class="text-danger">*</span></label>
+              <select class="form-select" id="clubLeader" required><option value="">加载中...</option></select>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="clubFounded">成立日期 <span class="text-danger">*</span></label>
+              <input class="form-control" id="clubFounded" type="date" required>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-bold" for="clubCapacity">人数上限 <span class="text-danger">*</span></label>
+              <input class="form-control" id="clubCapacity" type="number" required min="1" max="200" value="30">
+            </div>
+            <div class="col-md-5">
+              <label class="form-label small fw-bold" for="clubPlace">活动地点</label>
+              <input class="form-control" id="clubPlace" maxlength="50" placeholder="例如：西区体育馆">
+            </div>
+            <div class="col-12">
+              <label class="form-label small fw-bold" for="clubDescription">社团简介</label>
+              <textarea class="form-control" id="clubDescription" rows="3" maxlength="200" placeholder="简要说明社团活动内容"></textarea>
+            </div>
+          </div>
+          <div class="form-text mt-3">新增后默认为“正常”状态，会立即出现在职工端；负责人可选择任意在职职工，同一职工可负责多个社团。</div>
+        </form>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-primary" id="saveClub">保存社团</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============================ 删除社团确认 ============================ -->
+<div class="modal" id="deleteClubModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content" style="border:none;border-radius:16px">
+      <div class="modal-header border-0 pb-0">
+        <h5 class="modal-title fw-bold text-danger"><i class="fa-solid fa-triangle-exclamation me-1"></i>确认删除社团</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+      </div>
+      <div class="modal-body pt-3">
+        <div class="bg-light rounded-3 p-3 mb-3">
+          <div class="fw-semibold" id="deleteClubName">—</div>
+          <div class="small text-muted mt-1" id="deleteClubMeta">—</div>
+        </div>
+        <p class="mb-2 text-muted small" id="deleteClubCounts">—</p>
+        <p class="mb-0 text-danger small">将永久删除社团及上述关联业务，无法恢复；职工账号本身不会被删除。</p>
+      </div>
+      <div class="modal-footer border-0">
+        <button type="button" class="btn btn-light" data-bs-dismiss="modal">取消</button>
+        <button type="button" class="btn btn-danger" id="confirmDeleteClub">确认全部删除</button>
       </div>
     </div>
   </div>
@@ -798,6 +923,10 @@ const state = {
   activities: [],
   activityStatus: '全部',
   activityKeyword: '',
+  clubs: [],
+  clubStatus: '全部',
+  clubType: '全部',
+  clubKeyword: '',
   employees: [],
   employeeStatus: '全部',
   employeeKeyword: '',
@@ -1316,16 +1445,48 @@ $('#saveActivity').addEventListener('click', async () => {
 async function openRoster(id) {
   try {
     const { data } = await api('/api/admin/activities/' + encodeURIComponent(id) + '/enrollments');
+    const body = $('#rosterBody');
+    body.dataset.activityId = id;
     $('#rosterTitle').textContent = `${data.activity.name} · 报名名单（${data.enrollments.length}）`;
-    $('#rosterBody').innerHTML = data.enrollments.length ? data.enrollments.map(r => `<tr>
-      <td><div class="fw-semibold">${esc(r.name)}</div><div class="small text-muted">${esc(r.id)}</div></td>
-      <td>${esc(r.dept)}</td><td>${esc(String(r.enrollTime).slice(0, 16))}</td>
-      <td>${BADGE[r.status] || `<span class="badge st-rejected">${esc(r.status)}</span>`}</td>
-      <td>${esc(r.attendStatus)}</td>
-    </tr>`).join('') : '<tr><td colspan="5"><div class="empty-state"><i class="fa-regular fa-folder-open"></i><div>暂无报名记录</div></div></td></tr>';
+    body.innerHTML = data.enrollments.length ? data.enrollments.map(r => {
+      const active = r.attendStatus;
+      const actions = r.status === '已确认'
+        ? `<div class="btn-group btn-group-sm" role="group" aria-label="考勤操作">
+            <button type="button" class="btn btn-outline-success" data-attend="已签到" data-emp="${esc(r.id)}" ${active === '已签到' ? 'disabled' : ''}>签到</button>
+            <button type="button" class="btn btn-outline-warning" data-attend="请假" data-emp="${esc(r.id)}" ${active === '请假' ? 'disabled' : ''}>请假</button>
+            <button type="button" class="btn btn-outline-secondary" data-attend="未签到" data-emp="${esc(r.id)}" ${active === '未签到' ? 'disabled' : ''}>重置</button>
+          </div>`
+        : '<span class="small text-muted">待确认后可考勤</span>';
+      return `<tr>
+        <td><div class="fw-semibold">${esc(r.name)}</div><div class="small text-muted">${esc(r.id)}</div></td>
+        <td>${esc(r.dept)}</td><td>${esc(String(r.enrollTime).slice(0, 16))}</td>
+        <td>${BADGE[r.status] || `<span class="badge st-rejected">${esc(r.status)}</span>`}</td>
+        <td>${esc(r.attendStatus)}${r.checkinTime ? `<div class="small text-muted">${esc(String(r.checkinTime).slice(0, 16))}</div>` : ''}</td>
+        <td class="text-nowrap">${actions}</td>
+      </tr>`;
+    }).join('') : '<tr><td colspan="6"><div class="empty-state"><i class="fa-regular fa-folder-open"></i><div>暂无报名记录</div></div></td></tr>';
     bootstrap.Modal.getOrCreateInstance($('#rosterModal')).show();
   } catch (err) { showError(err); }
 }
+
+$('#rosterBody').addEventListener('click', async event => {
+  const trigger = event.target.closest('[data-attend]');
+  if (!trigger) return;
+  const actId = event.currentTarget.dataset.activityId;
+  if (!actId) return;
+  trigger.disabled = true;
+  try {
+    await api('/api/admin/activities/' + encodeURIComponent(actId) + '/enrollments/' + encodeURIComponent(trigger.dataset.emp), {
+      method: 'PUT',
+      body: JSON.stringify({ attendStatus: trigger.dataset.attend })
+    });
+    showToast('考勤状态已更新', 'success');
+    await Promise.all([openRoster(actId), loadActivities()]);
+  } catch (err) {
+    trigger.disabled = false;
+    showToast(err.message, 'error');
+  }
+});
 
 let deleteActivityTarget = null;
 const deleteActivityModal = bootstrap.Modal.getOrCreateInstance($('#deleteActivityModal'));
@@ -1360,7 +1521,124 @@ $('#confirmDeleteActivity').addEventListener('click', async () => {
   }
 });
 
-/* ---------------------------- 9. 职工管理 ---------------------------- */
+/* ---------------------------- 9. 社团管理 ---------------------------- */
+async function loadClubs() {
+  const tbody = $('#clubTableBody');
+  tbody.innerHTML = skeletonRows(4);
+  try {
+    const qs = new URLSearchParams({ status: state.clubStatus, type: state.clubType, keyword: state.clubKeyword });
+    const { data } = await api('/api/admin/clubs?' + qs.toString());
+    state.clubs = data;
+    $('#clubTotal').textContent = data.length;
+    if (!data.length) {
+      tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state"><i class="fa-regular fa-building"></i><div>暂无符合条件的社团</div><div class="small mt-1">点击“新增社团”创建第一个社团</div></div></td></tr>';
+      return;
+    }
+    tbody.innerHTML = data.map(c => `<tr>
+      <td><div class="fw-semibold">${esc(c.name)}</div><div class="small text-muted">${esc(c.id)} · 成立于 ${esc(String(c.founded).slice(0, 10))}</div></td>
+      <td>${esc(c.type)}</td>
+      <td><div>${esc(c.leader)}</div><div class="small text-muted">${esc(c.leaderId)}</div></td>
+      <td>${esc(c.place || '—')}</td>
+      <td><div class="fw-semibold">${c.memberCount} / ${c.capacity} 人</div><div class="small text-muted">${c.pendingCount} 人待审批</div></td>
+      <td><div class="fw-semibold">${c.activityCount} 场</div><div class="small text-muted">${c.noticeCount} 条通知</div></td>
+      <td><span class="badge ${c.status === '正常' ? 'st-accepted' : 'st-rejected'}">${esc(c.status)}</span></td>
+      <td class="text-end pe-4"><button class="btn btn-sm btn-outline-danger" data-delete-club="${esc(c.id)}"><i class="fa-solid fa-trash-can"></i> 删除</button></td>
+    </tr>`).join('');
+  } catch (err) {
+    tbody.innerHTML = '<tr><td colspan="8"><div class="empty-state"><i class="fa-solid fa-plug-circle-xmark"></i><div>社团加载失败</div></div></td></tr>';
+    showError(err);
+  }
+}
+
+async function openClubForm() {
+  try {
+    await loadActivityOptions();
+  } catch (err) {
+    showError(err);
+    return;
+  }
+  if (!state.activityOptions.employees.length) {
+    showToast('请先在职工管理中新增在职职工，再设置社团负责人', 'info');
+    return;
+  }
+  $('#clubForm').reset();
+  const { data: allClubs } = await api('/api/admin/clubs?status=全部&type=全部&keyword=');
+  const used = new Set(allClubs.map(c => c.id));
+  let next = 1;
+  while (next <= 999 && used.has('C' + String(next).padStart(3, '0'))) next++;
+  $('#clubId').value = next <= 999 ? 'C' + String(next).padStart(3, '0') : '';
+  $('#clubType').value = '体育类';
+  $('#clubCapacity').value = 30;
+  $('#clubFounded').value = inputDate(new Date());
+  $('#clubFounded').max = inputDate(new Date());
+  $('#clubLeader').innerHTML = '<option value="">请选择负责人</option>' + state.activityOptions.employees.map(e =>
+    `<option value="${esc(e.id)}">${esc(e.name)} · ${esc(e.dept || '未设置部门')}</option>`).join('');
+  bootstrap.Modal.getOrCreateInstance($('#clubModal')).show();
+}
+
+$('#saveClub').addEventListener('click', async () => {
+  if (!$('#clubForm').reportValidity()) return;
+  const payload = {
+    clubId: $('#clubId').value.trim().toUpperCase(), name: $('#clubName').value.trim(),
+    type: $('#clubType').value, leaderId: $('#clubLeader').value,
+    founded: $('#clubFounded').value, capacity: Number($('#clubCapacity').value),
+    place: $('#clubPlace').value.trim(), description: $('#clubDescription').value.trim()
+  };
+  const btn = $('#saveClub');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>保存中';
+  try {
+    await api('/api/admin/clubs', { method: 'POST', body: JSON.stringify(payload) });
+    bootstrap.Modal.getInstance($('#clubModal')).hide();
+    state.activityOptions.clubs = [];
+    showToast('社团新增成功', 'success');
+    await Promise.all([loadClubs(), loadDashboard(), loadNotices()]);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '保存社团';
+  }
+});
+
+let deleteClubTarget = null;
+const deleteClubModal = bootstrap.Modal.getOrCreateInstance($('#deleteClubModal'));
+
+function openDeleteClub(id) {
+  const club = state.clubs.find(c => String(c.id) === String(id));
+  if (!club) return;
+  deleteClubTarget = club;
+  $('#deleteClubName').textContent = club.name + '（' + club.id + '）';
+  $('#deleteClubMeta').textContent = `${club.type} · 负责人 ${club.leader} · ${club.status}`;
+  $('#deleteClubCounts').textContent = `将同时删除 ${club.membershipCount} 条成员/申请记录、${club.activityCount} 场活动及其 ${club.enrollmentCount} 条报名记录、${club.relatedNoticeCount} 条关联通知。`;
+  deleteClubModal.show();
+}
+
+$('#confirmDeleteClub').addEventListener('click', async () => {
+  if (!deleteClubTarget) return;
+  const btn = $('#confirmDeleteClub');
+  btn.disabled = true;
+  btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>删除中';
+  try {
+    const deletedId = deleteClubTarget.id;
+    await api('/api/admin/clubs/' + encodeURIComponent(deletedId), { method: 'DELETE' });
+    deleteClubModal.hide();
+    deleteClubTarget = null;
+    state.activityOptions.clubs = [];
+    state.activities = [];
+    state.rows = [];
+    state.auth.clubs = state.auth.clubs.filter(c => c.id !== deletedId);
+    showToast('社团及关联业务已删除', 'success');
+    await Promise.all([loadClubs(), loadDashboard(), loadNotices()]);
+  } catch (err) {
+    showToast(err.message, 'error');
+  } finally {
+    btn.disabled = false;
+    btn.innerHTML = '确认全部删除';
+  }
+});
+
+/* ---------------------------- 10. 职工管理 ---------------------------- */
 async function loadEmployees() {
   const tbody = $('#employeeTableBody');
   tbody.innerHTML = skeletonRows(4);
@@ -1529,6 +1807,7 @@ const VIEW_META = {
   dashboard: { title: '系统概览', sub: '实时掌握社团、职工与活动的整体运行情况', loader: null },
   approve:   { title: '入社审批', sub: '社团负责人对职工入社申请进行确认或拒绝', loader: () => loadApplications() },
   activities: { title: '活动管理', sub: '发布、编辑或删除活动，并查看职工报名名单', loader: () => loadActivities() },
+  clubs:     { title: '社团管理', sub: '新增社团，或完整删除社团及其关联业务', loader: () => loadClubs() },
   employees: { title: '职工管理', sub: '查询、新增职工身份，或删除无关联记录的职工', loader: () => loadEmployees() },
   stats:     { title: '数据统计', sub: '各社团成员规模与活动组织情况可视化', loader: () => loadStats() },
   about:     { title: '关于本系统', sub: '技术栈与设计说明', loader: null }
@@ -1543,7 +1822,7 @@ function applyAuthUI(user) {
 }
 
 function switchView(name) {
-  if (name === 'employees' && state.auth.role !== 'admin') name = 'dashboard';
+  if ((name === 'clubs' || name === 'employees') && state.auth.role !== 'admin') name = 'dashboard';
   if (!VIEW_META[name]) name = 'dashboard';
   state.view = name;
   $$('.view').forEach(v => v.classList.toggle('on', v.id === 'view-' + name));
@@ -1600,6 +1879,30 @@ $('#activityTableBody').addEventListener('click', e => {
   if (roster) openRoster(roster.dataset.roster);
   if (remove) openDeleteActivity(remove.dataset.delete);
 });
+$('#newClub').addEventListener('click', openClubForm);
+$('#clubTableBody').addEventListener('click', e => {
+  const remove = e.target.closest('button[data-delete-club]');
+  if (remove) openDeleteClub(remove.dataset.deleteClub);
+});
+$('#clubStatusSeg').addEventListener('click', e => {
+  const btn = e.target.closest('button[data-club-status]');
+  if (!btn) return;
+  $$('#clubStatusSeg button').forEach(b => b.classList.toggle('on', b === btn));
+  state.clubStatus = btn.dataset.clubStatus;
+  loadClubs();
+});
+$('#clubTypeFilter').addEventListener('change', e => {
+  state.clubType = e.target.value;
+  loadClubs();
+});
+let clubSearchTimer = null;
+$('#clubSearch').addEventListener('input', e => {
+  clearTimeout(clubSearchTimer);
+  clubSearchTimer = setTimeout(() => {
+    state.clubKeyword = e.target.value.trim();
+    loadClubs();
+  }, 300);
+});
 $('#newEmployee').addEventListener('click', openEmployeeForm);
 $('#employeeTableBody').addEventListener('click', e => {
   const remove = e.target.closest('button[data-delete-employee]');
@@ -1628,6 +1931,7 @@ $('#globalRefresh').addEventListener('click', async () => {
   await Promise.all([loadDashboard(), loadNotices()]);
   if (state.view === 'approve') loadApplications();
   if (state.view === 'activities') loadActivities();
+  if (state.view === 'clubs') loadClubs();
   if (state.view === 'employees') loadEmployees();
   if (state.view === 'stats') loadStats();
   btn.disabled = false;

@@ -20,3 +20,10 @@ Thumbs.db
 # 环境变量（切勿提交真实数据库密码）
 .env
 *.env.local
+
+# 课程设计文稿与 Word 临时文件
+.docx-work/
+~$*
+
+# 本地临时文件
+.tmp/

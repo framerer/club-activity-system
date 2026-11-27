@@ -618,7 +618,8 @@ GO
         不能假设只有一行（这是初学者最常犯的错误）；
      3. Notice.SenderID 为 NOT NULL，而 Activity.LeaderID 可空，
         故用 ISNULL 回退到所属社团负责人，保证外键与非空约束同时成立；
-     4. 用 NOT EXISTS 防止同一活动重复插入默认通知（幂等性）。 */
+     4. 用 NOT EXISTS 防止同一活动重复插入默认通知；应用层同时识别本触发器标题，
+        避免应用层再次写入一条不同标题的报名通知。 */
 IF OBJECT_ID(N'trg_AfterInsertActivity', N'TR') IS NOT NULL
     DROP TRIGGER trg_AfterInsertActivity;
 GO

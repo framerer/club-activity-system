@@ -421,14 +421,14 @@
     }
     .profile-card-heading h2 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
     .profile-card-heading p { margin: 3px 0 0; color: var(--muted); font-size: 12px; }
-    .profile-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
-    .profile-field { display: grid; gap: 6px; min-width: 0; }
+    .profile-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 18px; }
+    .profile-field { display: grid; align-content: start; gap: 6px; min-width: 0; }
     .profile-field.full { grid-column: 1 / -1; }
-    .profile-field label { font-size: 13px; font-weight: 700; }
+    .profile-field label { font-size: 13px; font-weight: 700; line-height: 1.3; }
     .profile-field input, .profile-field select {
       width: 100%;
       min-width: 0;
-      min-height: 44px;
+      height: 44px;
       padding: 9px 12px;
       border: 1px solid var(--line);
       border-radius: 8px;
@@ -506,6 +506,20 @@
     .my-activity-info span { display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 12px; }
     .attendance-panel { display: grid; justify-items: end; gap: 8px; }
     .attendance-panel small { color: var(--muted); font-size: 11px; }
+    .cancel-enroll {
+      margin-top: 2px;
+      padding: 6px 14px;
+      border: 1px solid #e4c4c0;
+      border-radius: 999px;
+      background: #fff7f6;
+      color: var(--red);
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background .15s ease, border-color .15s ease;
+    }
+    .cancel-enroll:hover:not(:disabled) { background: #fdecea; border-color: #d9a9a4; }
+    .cancel-enroll:disabled { cursor: wait; opacity: .6; }
     .enroll-dialog.is-danger .dialog-confirm { background: var(--red); }
     .enroll-dialog.is-danger .dialog-kicker { color: var(--red); }
 
@@ -910,6 +924,17 @@
     </div>
   </dialog>
 
+  <dialog class="enroll-dialog is-danger" id="cancelDialog">
+    <button class="dialog-close" id="cancelDialogClose" type="button" aria-label="关闭取消报名确认"><i class="fa-solid fa-xmark"></i></button>
+    <p class="dialog-kicker">取消报名</p>
+    <h2 id="cancelDialogTitle"></h2>
+    <p class="dialog-description">取消后会释放你的名额，报名记录保留为“已取消”。报名截止前仍可重新报名。</p>
+    <div class="dialog-actions">
+      <button class="dialog-cancel" id="cancelDialogBack" type="button">保留报名</button>
+      <button class="dialog-confirm" id="cancelDialogConfirm" type="button">确认取消</button>
+    </div>
+  </dialog>
+
   <script>
     const state = {
       page: 'activities',
@@ -922,6 +947,7 @@
       activities: [],
       nextActivity: null,
       pendingActId: null,
+      pendingCancelId: null,
       clubs: [],
       myClubs: [],
       myActivities: [],
@@ -1295,6 +1321,11 @@
               <span class="status-badge ${attendClass}">${esc(activity.attendStatus)}</span>
               <small>报名时间：${esc(String(activity.enrollTime).slice(0, 10))}</small>
               ${activity.checkinTime ? `<small>签到时间：${esc(String(activity.checkinTime).slice(0, 16))}</small>` : ''}
+              ${activity.canCancel
+                ? `<button class="cancel-enroll" type="button" data-cancel="${esc(activity.id)}" data-name="${esc(activity.name)}">取消报名</button>`
+                : activity.status === '报名中' && activity.attendStatus !== '已签到'
+                  ? '<small>报名已截止，无法取消</small>'
+                  : ''}
             </div>
           </article>`;
       }).join('');
@@ -1511,6 +1542,35 @@
         notify(error.message, 'error');
         confirmEnroll.disabled = false;
         confirmEnroll.textContent = '确认报名';
+      }
+    });
+
+    const cancelDialog = document.getElementById('cancelDialog');
+    const confirmCancel = document.getElementById('cancelDialogConfirm');
+    document.getElementById('cancelDialogClose').addEventListener('click', () => cancelDialog.close());
+    document.getElementById('cancelDialogBack').addEventListener('click', () => cancelDialog.close());
+    document.getElementById('myActivityList').addEventListener('click', event => {
+      const trigger = event.target.closest('[data-cancel]');
+      if (!trigger) return;
+      state.pendingCancelId = trigger.dataset.cancel;
+      document.getElementById('cancelDialogTitle').textContent = trigger.dataset.name;
+      cancelDialog.showModal();
+    });
+    confirmCancel.addEventListener('click', async () => {
+      if (!state.pendingCancelId) return;
+      confirmCancel.disabled = true;
+      confirmCancel.textContent = '正在取消…';
+      try {
+        await api(`/api/user/enrollments/${encodeURIComponent(state.pendingCancelId)}`, { method: 'DELETE' });
+        cancelDialog.close();
+        state.pendingCancelId = null;
+        notify('报名已取消，名额已释放', 'success');
+        await Promise.all([loadActivities(), loadMyActivities()]);
+      } catch (error) {
+        notify(error.message, 'error');
+      } finally {
+        confirmCancel.disabled = false;
+        confirmCancel.textContent = '确认取消';
       }
     });
 
