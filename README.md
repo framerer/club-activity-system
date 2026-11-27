@@ -10,7 +10,7 @@
 
 - `db/`：SQL Server 完整实施脚本（建库、测试数据、查询、视图、索引、存储过程、触发器）
 - `app/`：Flask 后端 + 登录页 / 管理后台 / 职工端（对接 SQL Server，也可用 SQLite 演示）
-- `docs/`：零依赖单文件静态演示，可直接部署到 GitHub Pages
+- `docs/`：静态演示页面（ECharts 本地引用，无需外网），可直接部署到 GitHub Pages
 
 ## 功能概览
 
@@ -107,7 +107,9 @@ python app.py
 ```
 .
 ├── docs/                    # GitHub Pages 站点根目录
-│   ├── index.html           # 单文件静态演示（HTML + CSS + 原生 JS + ECharts）
+│   ├── index.html           # 单文件静态演示（HTML + CSS + 原生 JS）
+│   ├── vendor/
+│   │   └── echarts.min.js   # 本地 ECharts 5.4.3
 │   └── preview/             # 静态演示截图
 ├── db/
 │   ├── ClubDB.sql           # SQL Server 完整实施脚本
@@ -203,13 +205,13 @@ python app.py
 
 ### GitHub Pages（静态演示）
 
-静态版是 `docs/index.html` 单文件演示，数据来自文件内的 Mock 对象，所有增删改仅保存在浏览器内存中，不连接 Flask 或 SQL Server。首次发布需在仓库中开启一次 Pages：
+静态版入口是 `docs/index.html`，图表库取自同目录 `vendor/echarts.min.js`；页面数据来自文件内的 Mock 对象，所有增删改仅保存在浏览器内存中，不连接 Flask 或 SQL Server。首次发布需在仓库中开启一次 Pages：
 
 1. 打开仓库 `Settings → Pages`。
 2. `Source` 选择 `Deploy from a branch`，Branch 选择 `main`，目录选择 `/docs`，保存。
 3. 约 1 分钟后访问 `https://framerer.github.io/club-activity-system/`。
 
-> 静态演示的图表依赖 ECharts CDN，首次打开需要网络；Flask 实时系统使用本地静态资源。
+> ECharts 已放在 `docs/vendor/` 下本地引用，打开静态演示不需要外网；Flask 实时系统同样使用本地静态资源。
 
 ### 生产运行
 

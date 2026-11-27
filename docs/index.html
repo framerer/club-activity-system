@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>职工社团云 · 工会活动管理平台</title>
-<script src="https://cdn.jsdelivr.net/npm/echarts@5.5.0/dist/echarts.min.js"></script>
+<script src="vendor/echarts.min.js"></script>
 <style>
 /* ============================================================
    设计令牌（全部 hex / px）
@@ -1093,7 +1093,7 @@ function openPublishForm(){
 }
 
 /* ============================================================
-   9. 页面 4 · 数据统计（ECharts 5.5.0）
+   9. 页面 4 · 数据统计（ECharts 5.4.3）
    ============================================================ */
 let pieChart = null, barChart = null, statRange = '本月';
 const RANGE_FACTOR = { '本月':1, '本季度':2.6, '本年度':8.4 };
@@ -1134,7 +1134,7 @@ function drawCharts(){
     ['pieBox','barBox'].forEach(function(id){ document.getElementById(id).style.display = 'none'; });
     ['pieEmpty','barEmpty'].forEach(function(id){
       const e = document.getElementById(id);
-      e.classList.add('show'); e.innerHTML = '图表组件未加载（ECharts CDN 不可达），请检查网络后刷新';
+      e.classList.add('show'); e.innerHTML = '图表组件未加载（本地 vendor/echarts.min.js 缺失），请检查 docs/vendor 目录';
     });
     return;
   }
