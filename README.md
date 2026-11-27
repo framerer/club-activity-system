@@ -202,11 +202,11 @@ python app.py
 
 ### GitHub Pages（静态演示）
 
-静态版是 `docs/index.html` 单文件演示，数据来自文件内的 Mock 对象，所有增删改仅保存在浏览器内存中，不连接 Flask 或 SQL Server。推送到 `main` 后，[`.github/workflows/pages.yml`](.github/workflows/pages.yml) 会自动把 `docs/` 发布到 GitHub Pages。
+静态版是 `docs/index.html` 单文件演示，数据来自文件内的 Mock 对象，所有增删改仅保存在浏览器内存中，不连接 Flask 或 SQL Server。首次发布需在仓库中开启一次 Pages：
 
-访问地址：`https://<你的用户名>.github.io/<仓库名>/`
-
-如自动工作流被禁用，也可手动开启：仓库 `Settings → Pages → Source` 选择 `Deploy from a branch`，Branch 选 `main`、目录选 `/docs` 并保存。
+1. 打开仓库 `Settings → Pages`。
+2. `Source` 选择 `Deploy from a branch`，Branch 选择 `main`，目录选择 `/docs`，保存。
+3. 约 1 分钟后访问 `https://framerer.github.io/club-activity-system/`。
 
 > 静态演示的图表依赖 ECharts CDN，首次打开需要网络；Flask 实时系统使用本地静态资源。
 
