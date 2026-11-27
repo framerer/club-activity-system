@@ -108,6 +108,12 @@ STATUS_PENDING  = '待确认'
 STATUS_ACCEPTED = '已确认'
 STATUS_REJECTED = '已拒绝'
 CLUB_TYPES = ('体育类', '文艺类', '学术类', '公益类', '其他')
+
+# 社团成员口径：负责人天然是成员；若负责人已有“已确认”入社记录，不重复计数。
+CLUB_MEMBER_COUNT_SQL = (
+    "(SELECT COUNT(*) FROM JoinClub jm "
+    "WHERE jm.ClubID = c.ClubID AND jm.JoinStatus = ? AND jm.EmpID <> c.LeaderID) + 1"
+)
 DEFAULT_EMPLOYEE_PASSWORD = os.getenv('DEFAULT_EMPLOYEE_PASSWORD', '000000')
 ADMIN_EMP_IDS = tuple(
     value.strip() for value in os.getenv('ADMIN_EMP_IDS', '100001').split(',')
@@ -727,7 +733,7 @@ def api_user_clubs():
             "SELECT c.ClubID AS [id], c.ClubName AS [name], c.ClubType AS [type], "
             "       c.LeaderID AS [leaderId], e.EName AS [leader], c.ClubPlace AS [place], "
             "       c.FoundDate AS [founded], c.MaxMembers AS [capacity], c.ClubDesc AS [description], "
-            "       (SELECT COUNT(*) FROM JoinClub j WHERE j.ClubID = c.ClubID AND j.JoinStatus = ?) AS [memberCount], "
+            "       " + CLUB_MEMBER_COUNT_SQL + " AS [memberCount], "
             "       (SELECT j2.JoinStatus FROM JoinClub j2 WHERE j2.ClubID = c.ClubID AND j2.EmpID = ?) AS [membership] "
             "FROM Club c INNER JOIN Employee e ON e.EmpID = c.LeaderID "
             "WHERE " + ' AND '.join(conditions) + ' ORDER BY c.ClubName',
@@ -753,11 +759,12 @@ def api_user_clubs_mine():
             "       c.LeaderID AS [leaderId], e.EName AS [leader], c.ClubPlace AS [place], "
             "       c.FoundDate AS [founded], c.MaxMembers AS [capacity], c.ClubDesc AS [description], "
             "       c.ClubStatus AS [clubStatus], j.JoinDate AS [joinDate], j.AuditTime AS [joinedAt], "
-            "       (SELECT COUNT(*) FROM JoinClub j2 WHERE j2.ClubID = c.ClubID AND j2.JoinStatus = ?) AS [memberCount] "
-            "FROM JoinClub j INNER JOIN Club c ON c.ClubID = j.ClubID "
-            "INNER JOIN Employee e ON e.EmpID = c.LeaderID "
-            "WHERE j.EmpID = ? AND j.JoinStatus = ? ORDER BY j.JoinDate DESC",
-            (STATUS_ACCEPTED, emp_id, STATUS_ACCEPTED))
+            "       " + CLUB_MEMBER_COUNT_SQL + " AS [memberCount] "
+            "FROM Club c INNER JOIN Employee e ON e.EmpID = c.LeaderID "
+            "LEFT JOIN JoinClub j ON j.ClubID = c.ClubID AND j.EmpID = ? AND j.JoinStatus = ? "
+            "WHERE j.EmpID IS NOT NULL OR c.LeaderID = ? "
+            "ORDER BY CASE WHEN c.LeaderID = ? THEN 0 ELSE 1 END, j.JoinDate DESC",
+            (STATUS_ACCEPTED, emp_id, STATUS_ACCEPTED, emp_id, emp_id))
         for row in rows:
             row['membership'] = STATUS_ACCEPTED
             row['isLeader'] = row['leaderId'] == emp_id
@@ -811,9 +818,10 @@ def api_user_club_apply(club_id):
             conn.rollback()
             return jsonify(code=409, message='你已经申请或加入该社团'), 409
         enrolled = conn.query(
-            'SELECT COUNT(*) AS [value] FROM JoinClub WHERE ClubID = ? AND JoinStatus = ?',
-            (club_id, STATUS_ACCEPTED))[0]['value']
-        if enrolled >= club['capacity']:
+            'SELECT COUNT(*) AS [value] FROM JoinClub '
+            'WHERE ClubID = ? AND JoinStatus = ? AND EmpID <> ?',
+            (club_id, STATUS_ACCEPTED, club['leaderId']))[0]['value']
+        if enrolled + 1 >= club['capacity']:
             conn.rollback()
             return jsonify(code=409, message='社团名额已满'), 409
 
@@ -1184,7 +1192,7 @@ def api_admin_clubs():
                 'c.FoundDate AS [founded], c.MaxMembers AS [capacity], c.ClubDesc AS [description], '
                 'c.ClubStatus AS [status], '
                 '(SELECT COUNT(*) FROM JoinClub j WHERE j.ClubID = c.ClubID) AS [membershipCount], '
-                '(SELECT COUNT(*) FROM JoinClub j WHERE j.ClubID = c.ClubID AND j.JoinStatus = ?) AS [memberCount], '
+                + CLUB_MEMBER_COUNT_SQL + ' AS [memberCount], '
                 '(SELECT COUNT(*) FROM JoinClub j WHERE j.ClubID = c.ClubID AND j.JoinStatus = ?) AS [pendingCount], '
                 '(SELECT COUNT(*) FROM Activity a WHERE a.ClubID = c.ClubID) AS [activityCount], '
                 '(SELECT COUNT(*) FROM JoinActivity j WHERE j.ActID IN '
@@ -1736,9 +1744,13 @@ def api_dashboard():
             employees = conn.query('SELECT COUNT(*) AS [value] FROM Employee')[0]['value']
         else:
             employees = conn.query(
-                'SELECT COUNT(DISTINCT j.EmpID) AS [value] FROM JoinClub j '
+                'SELECT COUNT(*) AS [value] FROM ('
+                'SELECT j.EmpID AS [empId] FROM JoinClub j '
                 'INNER JOIN Club c ON c.ClubID = j.ClubID WHERE j.JoinStatus = ?'
-                + scope_sql, [STATUS_ACCEPTED] + scope_params)[0]['value']
+                + scope_sql +
+                ' UNION SELECT c.LeaderID AS [empId] FROM Club c WHERE 1 = 1'
+                + scope_sql + ') u',
+                [STATUS_ACCEPTED] + scope_params + scope_params)[0]['value']
         pending = conn.query(
             'SELECT COUNT(*) AS [value] FROM JoinClub j INNER JOIN Club c ON c.ClubID = j.ClubID '
             'WHERE j.JoinStatus = ?' + scope_sql,
@@ -1775,13 +1787,13 @@ def api_admin_dashboard_detail(kind):
             rows = conn.query(
                 'SELECT c.ClubID AS [id], c.ClubName AS [name], c.ClubType AS [type], '
                 'e.EName AS [leader], c.ClubStatus AS [status], '
-                '(SELECT COUNT(*) FROM JoinClub j WHERE j.ClubID = c.ClubID AND j.JoinStatus = ?) AS [memberCount], '
+                + CLUB_MEMBER_COUNT_SQL + ' AS [memberCount], '
                 '(SELECT COUNT(*) FROM Activity a WHERE a.ClubID = c.ClubID) AS [activityCount] '
                 'FROM Club c INNER JOIN Employee e ON e.EmpID = c.LeaderID '
                 'WHERE 1 = 1' + scope_sql + ' ORDER BY c.ClubName',
                 [STATUS_ACCEPTED] + scope_params)
             columns = [('name', '社团'), ('type', '类别'), ('leader', '负责人'),
-                       ('memberCount', '已确认人数'), ('activityCount', '活动场次'), ('status', '状态')]
+                       ('memberCount', '成员人数'), ('activityCount', '活动场次'), ('status', '状态')]
             title = '负责社团' if user['role'] == 'leader' else '累计社团'
         elif kind == 'employees':
             if user['role'] == 'admin':
@@ -1789,18 +1801,20 @@ def api_admin_dashboard_detail(kind):
                     'SELECT EmpID AS [id], EName AS [name], EDept AS [dept], EPhone AS [phone], '
                     'EEmployStatus AS [status] FROM Employee ORDER BY EDept, EName, EmpID')
             else:
+                member_sql = (
+                    'SELECT j.EmpID AS [empId], c.ClubName AS [clubName] '
+                    'FROM JoinClub j INNER JOIN Club c ON c.ClubID = j.ClubID '
+                    'WHERE j.JoinStatus = ?' + scope_sql +
+                    ' UNION SELECT c.LeaderID AS [empId], c.ClubName AS [clubName] '
+                    'FROM Club c WHERE 1 = 1' + scope_sql)
                 rows = conn.query(
                     'SELECT DISTINCT e.EmpID AS [id], e.EName AS [name], e.EDept AS [dept], '
                     'e.EPhone AS [phone], e.EEmployStatus AS [status] '
-                    'FROM Employee e INNER JOIN JoinClub j ON j.EmpID = e.EmpID '
-                    'INNER JOIN Club c ON c.ClubID = j.ClubID WHERE j.JoinStatus = ?'
-                    + scope_sql + ' ORDER BY e.EDept, e.EName, e.EmpID',
-                    [STATUS_ACCEPTED] + scope_params)
+                    'FROM Employee e INNER JOIN (' + member_sql + ') m ON m.empId = e.EmpID '
+                    'ORDER BY e.EDept, e.EName, e.EmpID',
+                    [STATUS_ACCEPTED] + scope_params + scope_params)
                 memberships = conn.query(
-                    'SELECT j.EmpID AS [empId], c.ClubName AS [clubName] '
-                    'FROM JoinClub j INNER JOIN Club c ON c.ClubID = j.ClubID '
-                    'WHERE j.JoinStatus = ?' + scope_sql,
-                    [STATUS_ACCEPTED] + scope_params)
+                    member_sql, [STATUS_ACCEPTED] + scope_params + scope_params)
                 club_map = {}
                 for item in memberships:
                     club_map.setdefault(item['empId'], []).append(item['clubName'])
@@ -1810,7 +1824,7 @@ def api_admin_dashboard_detail(kind):
                        ('phone', '联系电话'), ('status', '状态')]
             if user['role'] == 'leader':
                 columns.insert(4, ('clubs', '所属社团'))
-            title = '社团已确认职工' if user['role'] == 'leader' else '总职工人数'
+            title = '社团职工（含负责人）' if user['role'] == 'leader' else '总职工人数'
         elif kind == 'pending':
             rows = conn.query(
                 'SELECT e.EName AS [name], e.EmpID AS [empId], c.ClubName AS [club], '
@@ -1923,8 +1937,7 @@ def api_approve():
         # 1) 读取当前记录与社团信息
         rows = conn.query(
             "SELECT j.JoinStatus AS [状态], c.LeaderID AS [负责人编号], c.MaxMembers AS [人数上限], "
-            "       (SELECT COUNT(*) FROM JoinClub j2 "
-            "         WHERE j2.ClubID = c.ClubID AND j2.JoinStatus = ?) AS [现有] "
+            "       " + CLUB_MEMBER_COUNT_SQL + " AS [现有] "
             "FROM JoinClub j "
             "INNER JOIN Club c ON c.ClubID = j.ClubID "
             "WHERE j.EmpID = ? AND j.ClubID = ?",
@@ -1979,19 +1992,15 @@ def api_approve():
 @app.route('/api/stats', methods=['GET'])
 @admin_required()
 def api_stats():
-    """图表数据：饼图（各社团已确认人数）+ 柱状图（各社团活动场次）。
+    """图表数据：饼图（各社团成员人数）+ 柱状图（各社团活动场次）。
 
-    两处都使用 LEFT JOIN，保证"零成员 / 零活动"的社团仍然出现在图上；
-    若写成 INNER JOIN，这类社团会被静默丢弃，统计口径就漏项了。
-    注意过滤条件必须写在 ON 子句里：写在 WHERE 里会让 LEFT JOIN 退化为 INNER JOIN。"""
+    成员人数按“已确认社员 + 负责人”统计；负责人同时具有已确认入社记录时只计一次。
+    柱状图使用 LEFT JOIN，保证尚未开展活动的社团仍出现在图上（取值为 0）。"""
     scope_sql, scope_params = club_scope('c')
     pie_sql = (
-        "SELECT c.ClubName AS [name], COUNT(j.EmpID) AS [value] "
-        "FROM Club c "
-        "LEFT JOIN JoinClub j ON j.ClubID = c.ClubID AND j.JoinStatus = ? "
-        "WHERE 1 = 1" + scope_sql + " "
-        "GROUP BY c.ClubName "
-        "ORDER BY COUNT(j.EmpID) DESC")
+        "SELECT c.ClubName AS [name], " + CLUB_MEMBER_COUNT_SQL + " AS [value] "
+        "FROM Club c WHERE 1 = 1" + scope_sql + " "
+        "ORDER BY [value] DESC")
     bar_sql = (
         "SELECT c.ClubName AS [name], COUNT(a.ActID) AS [value] "
         "FROM Club c "

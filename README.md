@@ -138,7 +138,8 @@ python app.py
 ### 社团与入社
 
 - 职工提交申请后 `JoinClub.JoinStatus` 为 `待确认`；负责人审批通过 / 拒绝，被拒绝后可重新申请。
-- 申请与退出校验身份、社团状态、重复记录和人数上限，并对社团行加事务锁；社团负责人不能退出自己的社团。
+- 社团成员数按“已确认社员 + 负责人”统计：负责人无需申请入社，“我的社团”直接包含本人负责的社团；负责人同时具有已确认入社记录时只计一次。
+- 申请、审批与退出校验身份、社团状态、重复记录和人数上限（负责人占用一个名额），并对社团行加事务锁；社团负责人不能退出自己的社团。
 - 社团删除为完整物理删除：按通知 → 报名 → 活动 → 成员申请 → 社团的顺序在同一事务内清理，任一步失败全部回滚。
 
 ### 删除操作
@@ -172,7 +173,7 @@ python app.py
 | GET | `/api/admin/dashboard/<kind>` | 统计明细，`kind=clubs\|employees\|pending\|activities` |
 | GET | `/api/applications` | 入社申请列表，支持 `status`、`keyword` 筛选 |
 | POST | `/api/approve` | 审批（同意 / 拒绝），乐观并发控制 + 自动发送审批结果通知 |
-| GET | `/api/stats` | 各社团人数分布与活动次数 |
+| GET | `/api/stats` | 各社团成员人数（含负责人）与活动次数 |
 | GET | `/api/notices` | 通知列表 |
 | GET / PUT | `/api/user/profile` | 读取本人资料 / 修改姓名、性别、出生日期、电话和邮箱 |
 | GET | `/api/user/activities` | 用户活动列表，支持 `view=open\|all\|ended`、`keyword`、`type` |
@@ -181,7 +182,7 @@ python app.py
 | GET | `/api/user/clubs` | 社团广场，支持 `keyword`、`type` 筛选，并返回当前身份的成员状态 |
 | POST | `/api/user/clubs/<id>/apply` | 提交入社申请；校验离职、解散、重复、满员和负责人身份 |
 | DELETE | `/api/user/clubs/<id>` | 退出社团或撤销申请，直接删除 `JoinClub` 记录 |
-| GET | `/api/user/clubs/mine` | 当前职工已审批加入的社团 |
+| GET | `/api/user/clubs/mine` | 当前职工已加入的社团，以及本人负责的社团 |
 | GET | `/api/user/activities/mine` | 当前职工已确认报名的活动、签到状态与 `canCancel` |
 
 所有 SQL 均使用参数化查询，输出字段经归一化与前端转义后渲染。

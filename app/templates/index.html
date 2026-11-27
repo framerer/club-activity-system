@@ -526,7 +526,7 @@
           <div class="card h-100">
             <div class="card-header-custom">
               <div class="title-icon"><i class="fa-solid fa-chart-pie"></i></div>
-              各社团已确认人数占比
+              各社团成员人数占比
               <span class="text-muted fw-normal small ms-auto" id="statsTime1"></span>
             </div>
             <div class="p-2"><div class="chart-box" id="pieChart"></div></div>
@@ -545,9 +545,9 @@
       </div>
       <div class="alert alert-light border mt-4 small text-muted">
         <i class="fa-solid fa-circle-info me-1"></i>
-        统计口径说明：两项指标均以社团表为主表做 <b>LEFT JOIN</b>，
-        因此"暂无成员"或"尚未开展活动"的社团仍会出现在图表中（取值为 0），
-        避免报表漏项；已确认人数只统计参加表中状态为"已确认"的记录。
+        统计口径说明：饼图以社团表为主表，每个社团至少计入一位负责人；柱状图使用 <b>LEFT JOIN</b>，
+        保留尚未开展活动的社团（取值为 0）；成员人数按“已确认社员 + 负责人”统计，
+        负责人同时具有已确认入社记录时只计一次。
       </div>
     </section>
 
@@ -756,7 +756,7 @@
               <textarea class="form-control" id="clubDescription" rows="3" maxlength="200" placeholder="简要说明社团活动内容"></textarea>
             </div>
           </div>
-          <div class="form-text mt-3">新增后默认为“正常”状态，会立即出现在职工端；负责人可选择任意在职职工，同一职工可负责多个社团。</div>
+          <div class="form-text mt-3">新增后默认为“正常”状态，会立即出现在职工端；负责人可选择任意在职职工，同一职工可负责多个社团；人数上限包含负责人本人。</div>
         </form>
       </div>
       <div class="modal-footer border-0">
@@ -1759,7 +1759,7 @@ function drawPie(pie) {
   const has = pie.some(d => d.value > 0);
   pieChart.setOption({
     color: ['#0d6efd', '#12b886', '#f76707', '#7048e8', '#22b8cf', '#fab005', '#e64980'],
-    tooltip: { trigger: 'item', formatter: '{b}<br/>已确认 {c} 人（{d}%）' },
+    tooltip: { trigger: 'item', formatter: '{b}<br/>成员 {c} 人（{d}%）' },
     legend: { bottom: 6, icon: 'circle', itemWidth: 9, itemHeight: 9, textStyle: { fontSize: 12 } },
     series: [{
       type: 'pie',
@@ -1769,7 +1769,7 @@ function drawPie(pie) {
       itemStyle: { borderColor: '#fff', borderWidth: 3, borderRadius: 6 },
       label: { formatter: '{b}\n{c} 人', fontSize: 12, color: '#475569' },
       emphasis: { label: { fontWeight: 'bold' }, scaleSize: 6 },
-      data: has ? pie : [{ name: '暂无已确认成员', value: 1 }]
+      data: has ? pie : [{ name: '暂无社团数据', value: 1 }]
     }]
   }, true);
 }
